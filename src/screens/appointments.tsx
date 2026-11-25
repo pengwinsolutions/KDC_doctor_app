@@ -30,7 +30,7 @@ import { useAppointments } from '../store/appointments'
 import { useDoctor } from '../store/doctor'
 import { useAvailability } from '../store/availability'
 import { useCurrentAppointment } from '../store/context'
-import { acceptRequest, cancelAppointment, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation } from '../store/flows'
+import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation } from '../store/flows'
 import { useEarnings } from '../store/earnings'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -639,8 +639,10 @@ function Legend({ color, label }: { color: string; label: string }) {
 
 export function InPersonScreen() {
   const nav = useNav()
-  const [arrived, setArrived] = React.useState(false)
   const a = useCurrentAppointment(INPERSON_DEFAULT_APPT_ID)
+  // From the appointment itself (the server moves it to "waiting"), so it survives a reload.
+  const arrived = a.status === 'waiting' || a.status === 'in-progress' || a.status === 'completed'
+  const [marking, setMarking] = React.useState(false)
   const p = useRecords((st) => st.patientById(a.patientId))
   const doctor = useDoctor((st) => st.profile)
 
@@ -743,10 +745,14 @@ export function InPersonScreen() {
             variant="tertiary"
             block={false}
             className="flex-1"
-            disabled={arrived}
-            onClick={() => setArrived(true)}
+            disabled={arrived || marking}
+            onClick={async () => {
+              setMarking(true)
+              if (await markArrived(a.id)) showToast(`${p.name} marked as arrived`)
+              setMarking(false)
+            }}
           >
-            {arrived ? 'Arrived' : 'Mark arrived'}
+            {arrived ? 'Arrived' : marking ? 'Marking…' : 'Mark arrived'}
           </Button>
           <Button className="flex-[1.4]" onClick={() => nav.navigate(beginConsultation(a.id))}>
             Start Consultation

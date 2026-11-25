@@ -1,13 +1,18 @@
 import React, { useEffect } from 'react';
 import { LIVE } from '../services/config';
 import { setSessionEndedHandler } from '../services/live/http';
-import { clearAll } from '../services/live/sync';
+import { clearAll, syncOne } from '../services/live/sync';
+import { startPush, stopPush, type PushRoute } from '../notifications/push';
+import { apptOf, selectAppointment } from '../store/flows';
 import { useSession } from '../store/session';
 import { showToast } from '../store/toast';
 import { Linking, StatusBar } from 'react-native';
 import {
+  CommonActions,
   createNavigationContainerRef,
   NavigationContainer,
+  type ParamListBase,
+  StackActions,
   useIsFocused,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -75,7 +80,7 @@ function MainTabs() {
   );
 }
 
-export const navigationRef = createNavigationContainerRef();
+export const navigationRef = createNavigationContainerRef<ParamListBase>();
 
 /** Development only: `kdcdoctor://s/<screen-id>` opens a screen for QA captures. */
 function useDevDeepLink() {
@@ -112,11 +117,57 @@ function useSessionEnded() {
   }, []);
 }
 
+/** Screens before the doctor's day is loaded: a tapped push waits until the app is past them. */
+const BOOT_SCREENS = new Set(['dr-splash', 'dr-welcome', 'dr-login', 'dr-otp', 'dr-st-loading']);
+let pendingPush: PushRoute | null = null;
+
+async function openPushRoute(route: PushRoute) {
+  if (route.apptId) {
+    // A new booking or a patient just in the waiting room may not be in the schedule yet.
+    if (!apptOf(route.apptId)) await syncOne('schedule').catch(() => undefined);
+    selectAppointment(route.apptId);
+  }
+  if (!navigationRef.isReady()) return;
+  const target = ALIASES[route.screen] ?? route.screen;
+  if (routes.tabRoots.has(target)) navigationRef.dispatch(CommonActions.navigate(MAIN, { screen: target }));
+  else navigationRef.dispatch(StackActions.push(target));
+}
+
+/** Opens a tapped push now, or once sign-in and loading are done (a push that launched the app). */
+function openPush(route: PushRoute) {
+  const current = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
+  if (!current || BOOT_SCREENS.has(current)) pendingPush = route;
+  else void openPushRoute(route);
+}
+
+function flushPendingPush() {
+  const current = navigationRef.getCurrentRoute()?.name;
+  if (!pendingPush || !current || BOOT_SCREENS.has(current)) return;
+  const route = pendingPush;
+  pendingPush = null;
+  void openPushRoute(route);
+}
+
+/** Live, signed in: push notifications on (a no-op until Firebase is configured for the build). */
+function usePush() {
+  const signedIn = useSession((s) => Boolean(s.token));
+  useEffect(() => {
+    if (!LIVE || !signedIn) return;
+    void startPush(openPush);
+    return () => {
+      // Signed out or the session ended: stop listening (sign-out already removed the device).
+      pendingPush = null;
+      void stopPush(null);
+    };
+  }, [signedIn]);
+}
+
 export function RootNavigator() {
   useDevDeepLink();
   useSessionEnded();
+  usePush();
   return (
-    <NavigationContainer ref={navigationRef} onReady={openDevLaunchScreen}>
+    <NavigationContainer ref={navigationRef} onReady={openDevLaunchScreen} onStateChange={flushPendingPush}>
       <Stack.Navigator initialRouteName="dr-splash" screenOptions={{ headerShown: false }}>
         <Stack.Screen name={MAIN} component={MainTabs} />
         {STACK_ROUTES.map((r) => (

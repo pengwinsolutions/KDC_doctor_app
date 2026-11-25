@@ -43,13 +43,16 @@ import { loadNotes } from '../services/live/flows-records'
 import { useLiveSession } from '../services/live/session'
 import { useCurrentAppointment } from '../store/context'
 import { useDoctor } from '../store/doctor'
-import { beginConsultation, ensureRxDraft, selectPatient } from '../store/flows'
+import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectPatient } from '../store/flows'
 import { usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
 import { clock } from '../utils/date'
 import { notesDraftSchema, notesFinalSchema, type NotesForm } from '../validation/schemas'
 import { showToast } from '../store/toast'
+import { CallRoom, CallVideo, callStatus, useLiveCall } from '../call/CallRoom'
+import { SelfViewFrame } from '../call/SelfViewFrame'
+import { useCallMedia } from '../call/media'
 
 /* ============================================= 20 — Pre-consultation ===== */
 
@@ -209,18 +212,35 @@ function ChatSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Live with call credentials: the call screen joins the LiveKit room; otherwise the same screen without media. */
 export function VideoCallScreen() {
+  const appt = useCurrentAppointment(DEFAULT_APPT_ID)
+  const call = useCallMedia((st) => st.byAppt[appt.id])
+  if (LIVE && call?.media) {
+    return (
+      <CallRoom media={call.media} mode="video" code={appt.id}>
+        <VideoCallView />
+      </CallRoom>
+    )
+  }
+  return <VideoCallView notice={LIVE ? (call?.notice ?? null) : null} />
+}
+
+function VideoCallView({ notice }: { notice?: string | null }) {
   const nav = useNav()
+  const live = useLiveCall()
   const appt = useCurrentAppointment(DEFAULT_APPT_ID)
   const patient = useRecords((st) => st.patientById(appt.patientId))
   const doctor = useDoctor((st) => st.profile)
-  const mic = useConsultation((st) => st.mic)
-  const camera = useConsultation((st) => st.camera)
-  const speaker = useConsultation((st) => st.speaker)
-  const toggleMic = useConsultation((st) => st.toggleMic)
-  const toggleCamera = useConsultation((st) => st.toggleCamera)
-  const toggleSpeaker = useConsultation((st) => st.toggleSpeaker)
-  const endCall = useConsultation((st) => st.endCall)
+  const store = useConsultation()
+  const mic = live ? live.micOn : store.mic
+  const camera = live ? live.cameraOn : store.camera
+  const speaker = live ? live.speakerOn : store.speaker
+  const toggleMic = live ? live.toggleMic : store.toggleMic
+  const toggleCamera = live ? live.toggleCamera : store.toggleCamera
+  const toggleSpeaker = live ? live.toggleSpeaker : store.toggleSpeaker
+  const endCall = store.endCall
+  const status = live ? callStatus(live, patient.name) : null
   const seconds = useCallClock(appt.id, 372)
   const [chatOpen, setChatOpen] = React.useState(false)
   const openPanel = (screen: string) => {
@@ -230,6 +250,7 @@ export function VideoCallScreen() {
     nav.navigate(screen)
   }
   const end = () => {
+    live?.leave()
     endCall()
     nav.navigate('dr-workspace')
   }
@@ -244,12 +265,23 @@ export function VideoCallScreen() {
     <Screen background="bg-black" padTop={false} padBottom={false}>
       <Div className="relative h-full w-full">
         {/* Patient stream */}
-        <Img
-          src={patient.photo}
-          alt={patient.name}
-          className="absolute inset-0 h-full w-full object-cover"
-          style={{ objectPosition: 'center 26%' }}
-        />
+        {live ? (
+          live.remoteCamera ? (
+            <CallVideo track={live.remoteCamera} />
+          ) : (
+            <Div className="absolute inset-0 flex-col items-center justify-center gap-4 bg-ink-900 px-8">
+              <PatientAvatar patient={patient} size={110} className="!rounded-[38px]" />
+              <P className="text-center text-body-lg font-semibold text-white/85">{status ?? `${patient.name}’s camera is off`}</P>
+            </Div>
+          )
+        ) : !LIVE ? (
+          <Img
+            src={patient.photo}
+            alt={patient.name}
+            className="absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: 'center 26%' }}
+          />
+        ) : null}
         <Div
           className="absolute inset-x-0 top-0 h-[230px]"
           style={{ background: 'linear-gradient(180deg, rgba(5,12,20,.84) 0%, rgba(5,12,20,.42) 46%, rgba(5,12,20,0) 100%)' }}
@@ -259,12 +291,17 @@ export function VideoCallScreen() {
           style={{ background: 'linear-gradient(0deg, rgba(5,12,20,.93) 0%, rgba(5,12,20,.66) 38%, rgba(5,12,20,0) 100%)' }}
         />
 
-        {/* Live: no video until the provider is chosen (D5) — said plainly, not a black screen */}
-        {LIVE && (
+        {/* Live without a call (not set up on the server, or the doctor went on without one): said plainly, not a black screen */}
+        {LIVE && !live && (
           <Div className="absolute inset-x-8 top-[38%] flex-col items-center gap-2">
             <VideoOff className="h-[28px] w-[28px] text-white/60" strokeWidth={1.8} />
-            <P className="text-center text-body-lg font-semibold text-white">Video isn’t connected yet</P>
-            <P className="text-center text-body-sm leading-[19px] text-white/60">The consultation is recorded. Use Notes and Prescribe below.</P>
+            <P className="text-center text-body-lg font-semibold text-white">Video isn’t connected</P>
+            <P className="text-center text-body-sm leading-[19px] text-white/60">{notice ?? 'The consultation is recorded. Use Notes and Prescribe below.'}</P>
+          </Div>
+        )}
+        {live?.remoteCamera && status && (
+          <Div className="absolute inset-x-0 top-[44%] items-center">
+            <Span className="rounded-chip bg-black/55 px-3 py-1.5 text-body-sm font-semibold text-white">{status}</Span>
           </Div>
         )}
 
@@ -278,9 +315,9 @@ export function VideoCallScreen() {
               </P>
             </Div>
             <Div className="flex-row shrink-0 items-center gap-2">
-              {!LIVE && <Span className="flex-row items-center gap-1.5 rounded-chip bg-black/35 px-2.5 py-1.5 ">
-                <SignalHigh className="h-[13px] w-[13px] text-vital-500" strokeWidth={2.6} />
-                <Span className="text-caption font-semibold text-white">HD</Span>
+              {(!LIVE || live) && <Span className="flex-row items-center gap-1.5 rounded-chip bg-black/35 px-2.5 py-1.5 ">
+                <SignalHigh className={`h-[13px] w-[13px] ${live?.weak ? 'text-caution-400' : 'text-vital-500'}`} strokeWidth={2.6} />
+                <Span className="text-caption font-semibold text-white">{live?.weak ? 'Weak' : 'HD'}</Span>
               </Span>}
               <Span className="flex-row items-center gap-1.5 rounded-chip bg-black/35 px-2.5 py-1.5 tabular-nums ">
                 <Span className="h-[6px] w-[6px] rounded-full bg-critical-500" />
@@ -301,21 +338,19 @@ export function VideoCallScreen() {
         </Div>
 
         {/* Doctor self-view */}
-        <Div
-          className="absolute right-4 overflow-hidden rounded-[16px] shadow-lift border border-white/20"
-          style={{ top: DEVICE.safeTop + 92, width: 94, height: 130 }}
-        >
-          {camera ? (
-            <Img src={doctor.photo} alt="" className="h-full w-full object-cover" style={{ objectPosition: 'center 20%' }} />
-          ) : (
-            <Div className="h-full w-full flex-col items-center justify-center bg-ink-800">
-              <VideoOff className="h-[20px] w-[20px] text-white/60" strokeWidth={2.1} />
-            </Div>
-          )}
-          <Div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-4">
-            <Span className="text-[10px] font-semibold text-white">You</Span>
-          </Div>
-        </Div>
+        <SelfViewFrame width={98} height={136} style={{ right: 16, top: DEVICE.safeTop + 92 }}>
+          {() =>
+            live?.ownCamera ? (
+              <CallVideo track={live.ownCamera} mirror />
+            ) : camera && !live ? (
+              <Img src={doctor.photo} alt="" className="h-full w-full object-cover" style={{ objectPosition: 'center 20%' }} />
+            ) : (
+              <Div className="h-full w-full flex-col items-center justify-center bg-ink-800">
+                <VideoOff className="h-[20px] w-[20px] text-white/60" strokeWidth={2.1} />
+              </Div>
+            )
+          }
+        </SelfViewFrame>
 
         {/* Clinical panel — peeks, expands on drag */}
         <Div className="absolute inset-x-0" style={{ bottom: DEVICE.safeBottom + 96 }}>
@@ -368,16 +403,33 @@ export function VideoCallScreen() {
 /* ============================================ 22 — Audio consultation ==== */
 
 export function AudioCallScreen() {
+  const a = useCurrentAppointment(AUDIO_DEFAULT_APPT_ID)
+  const call = useCallMedia((st) => st.byAppt[a.id])
+  if (LIVE && call?.media) {
+    return (
+      <CallRoom media={call.media} mode="audio" code={a.id}>
+        <AudioCallView />
+      </CallRoom>
+    )
+  }
+  return <AudioCallView notice={LIVE ? (call?.notice ?? null) : null} />
+}
+
+function AudioCallView({ notice }: { notice?: string | null }) {
   const nav = useNav()
+  const live = useLiveCall()
   const a = useCurrentAppointment(AUDIO_DEFAULT_APPT_ID)
   const p = useRecords((st) => st.patientById(a.patientId))
-  const mic = useConsultation((st) => st.mic)
-  const speaker = useConsultation((st) => st.speaker)
-  const toggleMic = useConsultation((st) => st.toggleMic)
-  const toggleSpeaker = useConsultation((st) => st.toggleSpeaker)
-  const endCall = useConsultation((st) => st.endCall)
+  const store = useConsultation()
+  const mic = live ? live.micOn : store.mic
+  const speaker = live ? live.speakerOn : store.speaker
+  const toggleMic = live ? live.toggleMic : store.toggleMic
+  const toggleSpeaker = live ? live.toggleSpeaker : store.toggleSpeaker
+  const endCall = store.endCall
   const seconds = useCallClock(a.id, 276)
+  const status = live ? callStatus(live, p.name) : null
   const end = () => {
+    live?.leave()
     endCall()
     nav.navigate('dr-workspace')
   }
@@ -414,8 +466,12 @@ export function AudioCallScreen() {
           </Div>
 
           <Div className="mt-3.5 flex-row items-center gap-2 text-body-sm text-white/50">
-            <SignalHigh className="h-[14px] w-[14px] text-vital-400" strokeWidth={2.4} />
-            {LIVE ? 'Audio isn’t connected yet · notes and prescription work' : 'Connection stable · HD voice'}
+            <SignalHigh className={`h-[14px] w-[14px] ${live?.weak ? 'text-caution-400' : 'text-vital-400'}`} strokeWidth={2.4} />
+            {live
+              ? (status ?? (live.weak ? 'Weak connection' : 'Connection stable · HD voice'))
+              : LIVE
+                ? (notice ?? 'Audio isn’t connected · notes and prescription work')
+                : 'Connection stable · HD voice'}
           </Div>
         </Div>
 
@@ -488,9 +544,23 @@ export function WorkspaceScreen() {
     ensureRxDraft(appt.id)
     nav.navigate('dr-rx-create')
   }
+  // Not every consultation needs a prescription (a review, counselling, a clinic check), so it's a choice.
+  const [confirmNoRx, setConfirmNoRx] = React.useState(false)
+  const [completing, setCompleting] = React.useState(false)
+  // The server needs these on every completed consultation (prescribing asks for them anyway).
+  const notesMissing = [!d.chiefComplaint.trim() && 'chief complaint', d.diagnosis.length === 0 && 'diagnosis'].filter(Boolean) as string[]
   const complete = () => {
     if (rx?.status === 'sent') nav.navigate(rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
-    else prescribe()
+    else setConfirmNoRx(true)
+  }
+  const completeNoRx = async () => {
+    setCompleting(true)
+    const ok = await completeWithoutPrescription(appt.id)
+    setCompleting(false)
+    if (!ok) return
+    setConfirmNoRx(false)
+    showToast(`Consultation with ${patient.name} completed`)
+    nav.resetTo('dr-appointments')
   }
 
   return (
@@ -621,6 +691,36 @@ export function WorkspaceScreen() {
         )}
         <Button onClick={complete}>Complete Consultation</Button>
       </StickyBar>
+
+      <ModalSheet
+        visible={confirmNoRx}
+        title="Complete without a prescription?"
+        subtitle={patient.name}
+        onClose={() => setConfirmNoRx(false)}
+        footer={
+          <Div className="flex-row gap-2.5">
+            <Button
+              variant="tertiary"
+              className="flex-1"
+              onClick={() => {
+                setConfirmNoRx(false)
+                prescribe()
+              }}
+            >
+              Write prescription
+            </Button>
+            <Button className="flex-1" disabled={completing || notesMissing.length > 0} onClick={completeNoRx}>
+              {completing ? 'Completing…' : 'Complete'}
+            </Button>
+          </Div>
+        }
+      >
+        <P className="pb-2 text-body leading-[22px] text-ink-600">
+          {notesMissing.length
+            ? `Add the ${notesMissing.join(' and ')} to the notes first: every consultation record needs them.`
+            : 'Your notes are saved to the patient’s record and the consultation is closed.'}
+        </P>
+      </ModalSheet>
     </Screen>
   )
 }

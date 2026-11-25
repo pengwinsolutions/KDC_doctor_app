@@ -21,7 +21,7 @@ import {
 } from '../primitives/icons'
 import { useNav, type TabId } from '../../navigation/navigation'
 import { InTabs } from '../ui/Nav'
-import { DEVICE, tabBarInset } from '../ui/Screen'
+import { tabBarInset } from '../ui/Screen'
 import { StatusBadge } from '../ui/Display'
 import { rupee } from '../../mock-data/mock'
 import type { Appointment, ApptStatus, Mode, Patient, Report } from '../../types'

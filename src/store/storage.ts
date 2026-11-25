@@ -12,3 +12,20 @@ const raw: StateStorage = {
 };
 
 export const persistStorage = createJSONStorage(() => raw);
+
+const INSTALL_ID_KEY = 'install-id';
+
+/**
+ * This app install's id: how the server tells this phone apart from the doctor's others (push
+ * goes to the phones they're signed in on). Random, no personal data, kept until uninstall
+ * (sign-out clears the stores, not this).
+ */
+export function installId(): string {
+  let id = mmkv.getString(INSTALL_ID_KEY);
+  if (!id) {
+    const rand = () => Math.random().toString(36).slice(2, 10);
+    id = `d-${Date.now().toString(36)}-${rand()}${rand()}`;
+    mmkv.set(INSTALL_ID_KEY, id);
+  }
+  return id;
+}

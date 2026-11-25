@@ -444,7 +444,8 @@ export function BlockTimeScreen() {
   const dayCount = daysBetween(fromKey.value, toKey.value) + 1
   const range = fromKey.value === toKey.value ? shortDate(fromKey.value) : `${shortDate(fromKey.value).split(' ')[0]} – ${shortDate(toKey.value)}`
 
-  const openConfirm = form.handleSubmit(() => setConfirming(true))
+  // Confirm only when booked patients would be cancelled; with none affected the sheet had nothing to say.
+  const openConfirm = () => (affected.length ? form.handleSubmit(() => setConfirming(true))() : confirm())
   const confirm = form.handleSubmit(async (v) => {
     setBusy(true)
     await blockTime(v)
@@ -550,7 +551,7 @@ export function BlockTimeScreen() {
           <Span className="text-body-sm text-ink-500">{range} · {allDay.value ? 'All day' : `${from.value} – ${to.value}`}</Span>
           <Span className="text-body-sm font-bold text-ink-900">{dayCount} {dayCount === 1 ? 'day' : 'days'}</Span>
         </Div>
-        <Button variant="danger" onClick={openConfirm}>
+        <Button variant="danger" loading={busy && !confirming} onClick={openConfirm}>
           Block Time
         </Button>
       </StickyBar>

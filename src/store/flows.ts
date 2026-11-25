@@ -77,6 +77,23 @@ export function cancelAppointment(apptId: string) {
   useAppointments.getState().setStatus(apptId, 'cancelled', 'Cancelled by you').catch(() => undefined);
 }
 
+/** Clinic visit: the patient is at the clinic. */
+export async function markArrived(apptId: string): Promise<boolean> {
+  if (LIVE) return liveSchedule.markArrived(apptId);
+  if (!apptOf(apptId)) return false;
+  useAppointments.getState().patch(apptId, { status: 'waiting' });
+  return true;
+}
+
+/** Completes a consultation that needs no prescription (review, counselling, a clinic check). */
+export async function completeWithoutPrescription(apptId: string): Promise<boolean> {
+  if (LIVE) return liveSchedule.completeWithoutPrescription(apptId);
+  if (!apptOf(apptId)) return false;
+  useConsultation.getState().endCall();
+  useAppointments.getState().patch(apptId, { status: 'completed' });
+  return true;
+}
+
 export async function rescheduleAppointment(apptId: string, target: { key: string; label: string; time: string }): Promise<string | null> {
   if (LIVE) return liveSchedule.rescheduleAppointment(apptId, target);
   const state = useAppointments.getState();

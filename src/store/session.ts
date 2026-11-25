@@ -53,7 +53,11 @@ export const useSession = create<SessionState>()(
         if (LIVE) {
           // Ends the session on the server and forgets every patient detail loaded on this phone.
           const token = get().token;
-          void Promise.resolve(require('../services/live/http') as typeof import('../services/live/http')).then((m) => m.endSession(token));
+          // This phone leaves the account first (that needs the session, so before the token is
+          // dropped below), then the session ends.
+          const push = require('../notifications/push') as typeof import('../notifications/push');
+          const http = require('../services/live/http') as typeof import('../services/live/http');
+          void push.stopPush(token).finally(() => http.endSession(token));
           void Promise.resolve(require('../services/live/sync') as typeof import('../services/live/sync')).then((m) => m.clearAll());
         }
         set({ token: null, mobile: null, otpMobile: null });

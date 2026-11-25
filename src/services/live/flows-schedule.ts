@@ -6,6 +6,7 @@
  */
 import type { Appointment } from '../../types';
 import type { BlockTimeForm } from '../../validation/schemas';
+import { useCallMedia, type MediaCredentials } from '../../call/media';
 import { useAppointments } from '../../store/appointments';
 import { useConsultation } from '../../store/consultation';
 import { useSelection } from '../../store/selection';
@@ -41,15 +42,17 @@ export function acceptRequest(apptId: string) {
 
 /**
  * Starts (or rejoins) the consultation on the server: the appointment becomes in
- * progress. Returns the screen the consultation happens on. There's no video
- * provider yet (decision D5), so the call screens show the call without media.
+ * progress, and the server returns the call credentials (LiveKit) the call screens
+ * join with. Returns the screen the consultation happens on.
  */
 export function beginConsultation(apptId: string): string {
   const appt = apptOf(apptId);
   useSelection.getState().select({ apptId, patientId: appt?.patientId ?? null, rxKey: apptId, viewRxId: null });
   useAppointments.getState().patch(apptId, { status: 'in-progress', requested: false });
   useConsultation.getState().startCall(apptId);
-  api.post<{ session?: { startedAt: string | null } }>(`doctor/consultations/${encodeURIComponent(apptId)}/start`, {}).then((r) => {
+  api.post<{ session?: { startedAt: string | null }; media?: MediaCredentials | null; mediaUnavailableReason?: string | null }>(`doctor/consultations/${encodeURIComponent(apptId)}/start`, {}).then((r) => {
+    // The call screens join with these (clinic visits have none, and no notice either).
+    useCallMedia.getState().set(apptId, r?.media ?? null, r?.mediaUnavailableReason ?? null);
     // A rejoin carries on the server's clock (the phone's started again from zero).
     const started = r?.session?.startedAt ? Date.parse(r.session.startedAt) : NaN;
     if (Number.isFinite(started)) useConsultation.setState((s) => (s.active?.apptId === apptId ? { active: { ...s.active, startedAt: started } } : s));
@@ -60,6 +63,38 @@ export function beginConsultation(apptId: string): string {
   });
   if (!appt) return 'dr-video-call';
   return appt.mode === 'audio' ? 'dr-audio-call' : appt.mode === 'clinic' ? 'dr-workspace' : 'dr-video-call';
+}
+
+/** Clinic visit: the patient is at the clinic (on the server, the appointment moves to "waiting"). */
+export async function markArrived(apptId: string): Promise<boolean> {
+  const before = apptOf(apptId)?.status;
+  useAppointments.getState().patch(apptId, { status: 'waiting' });
+  try {
+    await api.post(`doctor/consultations/${encodeURIComponent(apptId)}/arrived`, {});
+    refresh();
+    return true;
+  } catch (e) {
+    if (before) useAppointments.getState().patch(apptId, { status: before });
+    showToast(messageOf(e, 'Couldn’t mark the patient as arrived'), 'critical');
+    return false;
+  }
+}
+
+/**
+ * Completes a consultation that needs no prescription (a review, counselling, a clinic check).
+ * Ends the call if one is open; the notes saved so far stay on the record.
+ */
+export async function completeWithoutPrescription(apptId: string): Promise<boolean> {
+  try {
+    await api.post(`doctor/consultations/${encodeURIComponent(apptId)}/complete`, {});
+    useConsultation.getState().endCall();
+    useAppointments.getState().patch(apptId, { status: 'completed' });
+    refresh();
+    return true;
+  } catch (e) {
+    showToast(messageOf(e, 'Couldn’t complete the consultation'), 'critical');
+    return false;
+  }
 }
 
 /** The server allows it from Settings → noShowAfterMinutes after the start, if the consultation never began. */

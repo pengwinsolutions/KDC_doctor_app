@@ -4,6 +4,7 @@
  * support tickets. Each loader can be called on its own after a change.
  */
 import { api } from './http';
+import { notificationTarget } from './notifications';
 import { registerDomain } from './sync';
 import { useBank } from '../../store/bank';
 import { useDoctor, EMPTY_PROFILE } from '../../store/doctor';
@@ -312,29 +313,6 @@ interface ApiNotification {
 
 const CATEGORIES: NotificationCategory[] = ['Appointments', 'Patients', 'Payments', 'System'];
 
-/** Where a notification leads in the app, from what it's about. */
-function target(n: ApiNotification): Pick<DoctorNotification, 'action' | 'screen' | 'apptId'> {
-  const code = n.data?.code;
-  switch (n.data?.type) {
-    case 'consultation':
-      return n.event === 'doctor.patient_waiting' ? { action: 'Join now', screen: 'dr-waiting-room', apptId: code } : { screen: 'dr-appointment-detail', apptId: code };
-    case 'appointment':
-      return { screen: 'dr-appointment-detail', apptId: code };
-    case 'lab_report':
-      return { action: 'Review', screen: 'dr-reports' };
-    case 'payout':
-      return { screen: 'dr-payout' };
-    case 'bank_account':
-      return { screen: 'dr-bank' };
-    case 'verification':
-      return { screen: 'dr-verification' };
-    case 'support_ticket':
-      return { screen: 'dr-support' };
-    default:
-      return {};
-  }
-}
-
 export const toNotification = (n: ApiNotification): DoctorNotification => ({
   id: String(n.id),
   group: n.group,
@@ -343,7 +321,7 @@ export const toNotification = (n: ApiNotification): DoctorNotification => ({
   body: n.body,
   time: timeOf(n.createdAt),
   unread: n.unread,
-  ...target(n),
+  ...notificationTarget({ type: n.data?.type, code: n.data?.code, event: n.event }),
 });
 
 export async function loadNotifications(): Promise<void> {
