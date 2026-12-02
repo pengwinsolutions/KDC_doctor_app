@@ -12,6 +12,8 @@ export interface Patient {
   city: string;
   conditions: string[];
   allergies: string[];
+  /** Live: what the patient takes now (from their medical profile, once an appointment or the record is opened). */
+  medications?: string[];
   lastConsult: string;
   nextAppointment?: string;
   consults: number;

@@ -14,6 +14,7 @@ import { useZodForm } from '../components/ui/Form'
 import { Field } from '../components/ui/Inputs'
 import { REPORT_DEFAULT_ID } from '../mock-data/seed'
 import { openPrescriptionForPatient } from '../store/flows'
+import { hasConsultationFor } from '../services/live/flows-records'
 import { useRecords } from '../store/records'
 import { LIVE } from '../services/config'
 import { loadReport, reportFilePath } from '../services/live/sync-records'
@@ -78,7 +79,19 @@ function ReportDetailBody() {
   const { field: note, fieldState: noteState } = useController({ control: form.control, name: 'note' })
 
   const review = form.handleSubmit(async (v) => {
-    if (!reviewed) await markReviewed(reportId, v.note)
+    if (!reviewed) {
+      try {
+        await markReviewed(reportId, v.note)
+      } catch (e) {
+        showToast('Couldn’t save your review', 'critical', e instanceof Error ? e.message : undefined)
+        return
+      }
+    }
+    // Live: on to a prescription only inside the patient's consultation; otherwise the review is the end.
+    if (LIVE && !hasConsultationFor(p.id)) {
+      showToast('Report reviewed')
+      return nav.back()
+    }
     openPrescriptionForPatient(p.id)
     nav.navigate('dr-rx-create')
   })

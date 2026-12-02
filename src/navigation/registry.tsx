@@ -10,6 +10,7 @@ import * as Earn from '../screens/earnings'
 import * as Prof from '../screens/profile'
 import * as States from '../screens/states'
 import type { ScreenDef, Section, Flow } from './types'
+import { withAppointment, withPatient } from '../components/doctor/RecordGate'
 
 export const DOCTOR_SECTIONS: Section[] = [
   { id: 'dr-onboarding', title: 'Onboarding & Verification', blurb: 'Sign-in, OTP and the medical-council verification gate.' },
@@ -43,7 +44,7 @@ export const DOCTOR_SCREENS: ScreenDef[] = [
 
   /* ------------------------------------------------------- Appointments */
   { id: 'dr-appointments', code: '09', title: 'Appointment List', section: 'dr-appointments', Component: Appt.AppointmentListScreen, note: 'Grouped by clinical urgency, not just by time.' },
-  { id: 'dr-appointment-detail', code: '10', title: 'Appointment Details', section: 'dr-appointments', Component: Appt.AppointmentDetailScreen, note: 'Allergies surface before anything else.' },
+  { id: 'dr-appointment-detail', code: '10', title: 'Appointment Details', section: 'dr-appointments', Component: withAppointment(Appt.AppointmentDetailScreen), note: 'Allergies surface before anything else.' },
   { id: 'dr-calendar', code: '11', title: 'Appointment Calendar', section: 'dr-appointments', Component: Appt.CalendarScreen, note: 'Day load shown as a bar, so it survives colour blindness.' },
 
   /* -------------------------------------------------------- Availability */
@@ -53,18 +54,18 @@ export const DOCTOR_SCREENS: ScreenDef[] = [
 
   /* ------------------------------------------------------------ Patients */
   { id: 'dr-patients', code: '15', title: 'Patients', section: 'dr-patients', Component: Pat.PatientsScreen, note: 'Search-led, with last and next contact on every row.' },
-  { id: 'dr-patient-profile', code: '16', title: 'Patient Record', section: 'dr-patients', Component: Pat.PatientProfileScreen, note: 'Safety-critical data first; access window stated.' },
-  { id: 'dr-patient-history', code: '17', title: 'Consultation History', section: 'dr-patients', Component: Pat.PatientHistoryScreen, note: 'Every past encounter with its prescription attached.' },
-  { id: 'dr-patient-rx', code: '18', title: 'Prescription History', section: 'dr-patients', Component: Pat.PatientPrescriptionsScreen, note: 'Only what this doctor issued.' },
+  { id: 'dr-patient-profile', code: '16', title: 'Patient Record', section: 'dr-patients', Component: withPatient(Pat.PatientProfileScreen), note: 'Safety-critical data first; access window stated.' },
+  { id: 'dr-patient-history', code: '17', title: 'Consultation History', section: 'dr-patients', Component: withPatient(Pat.PatientHistoryScreen), note: 'Every past encounter with its prescription attached.' },
+  { id: 'dr-patient-rx', code: '18', title: 'Prescription History', section: 'dr-patients', Component: withPatient(Pat.PatientPrescriptionsScreen), note: 'Only what this doctor issued.' },
   { id: 'dr-reports', code: '19', title: 'Diagnostic Reports', section: 'dr-patients', Component: Pat.ReportsScreen, note: 'Awaiting review is called out above the list.' },
 
   /* -------------------------------------------------------- Consultation */
-  { id: 'dr-waiting-room', code: '20', title: 'Pre-Consultation', section: 'dr-consult', Component: Call.WaitingRoomScreen, note: 'Patient readiness checked before device readiness.' },
-  { id: 'dr-video-call', code: '21', title: 'Video Consultation', section: 'dr-consult', Component: Call.VideoCallScreen, statusTone: 'light', indicatorTone: 'light', note: 'Allergy stays pinned; clinical tools in a peek panel.' },
-  { id: 'dr-audio-call', code: '22', title: 'Audio Consultation', section: 'dr-consult', Component: Call.AudioCallScreen, statusTone: 'light', indicatorTone: 'light', note: 'Reason for consultation stays on screen while listening.' },
-  { id: 'dr-workspace', code: '23', title: 'Consultation Workspace', section: 'dr-consult', Component: Call.WorkspaceScreen, note: 'Eight numbered sections; progress is explicit.' },
-  { id: 'dr-notes', code: '24', title: 'Clinical Notes', section: 'dr-consult', Component: Call.NotesScreen, note: 'Structured fields and recall chips — never one blank box.' },
-  { id: 'dr-inperson', code: '24b', title: 'In-Person Consultation', section: 'dr-consult', Component: Appt.InPersonScreen, note: 'Room, arrival state and the four-step clinic workflow.' },
+  { id: 'dr-waiting-room', code: '20', title: 'Pre-Consultation', section: 'dr-consult', Component: withAppointment(Call.WaitingRoomScreen), note: 'Patient readiness checked before device readiness.' },
+  { id: 'dr-video-call', code: '21', title: 'Video Consultation', section: 'dr-consult', Component: withAppointment(Call.VideoCallScreen), statusTone: 'light', indicatorTone: 'light', note: 'Allergy stays pinned; clinical tools in a peek panel.' },
+  { id: 'dr-audio-call', code: '22', title: 'Audio Consultation', section: 'dr-consult', Component: withAppointment(Call.AudioCallScreen), statusTone: 'light', indicatorTone: 'light', note: 'Reason for consultation stays on screen while listening.' },
+  { id: 'dr-workspace', code: '23', title: 'Consultation Workspace', section: 'dr-consult', Component: withAppointment(Call.WorkspaceScreen), note: 'Eight numbered sections; progress is explicit.' },
+  { id: 'dr-notes', code: '24', title: 'Clinical Notes', section: 'dr-consult', Component: withAppointment(Call.NotesScreen), note: 'Structured fields and recall chips — never one blank box.' },
+  { id: 'dr-inperson', code: '24b', title: 'In-Person Consultation', section: 'dr-consult', Component: withAppointment(Appt.InPersonScreen), note: 'Room, arrival state and the four-step clinic workflow.' },
 
   /* -------------------------------------------------------- Prescription */
   { id: 'dr-rx-create', code: '25', title: 'Create Prescription', section: 'dr-rx', Component: Rx.CreatePrescriptionScreen, note: 'Allergy check banner sits above the medicine list.' },
@@ -103,12 +104,12 @@ export const DOCTOR_SCREENS: ScreenDef[] = [
   { id: 'dr-st-api-error', code: 'D09', title: 'API Error', section: 'dr-states', Component: States.ApiErrorScreen, note: 'Reassures that no clinical data was lost.' },
   { id: 'dr-st-off-duty', code: 'D10', title: 'Doctor Unavailable', section: 'dr-states', Component: States.OffDutyScreen },
   { id: 'dr-st-cancelled', code: 'D11', title: 'Patient Cancelled', section: 'dr-states', Component: States.PatientCancelledScreen, note: 'States the late-cancellation credit immediately.' },
-  { id: 'dr-st-noshow', code: 'D12', title: 'Patient No-show', section: 'dr-states', Component: States.NoShowScreen },
+  { id: 'dr-st-noshow', code: 'D12', title: 'Patient No-show', section: 'dr-states', Component: withAppointment(States.NoShowScreen) },
   { id: 'dr-st-payment-pending', code: 'D13', title: 'Payment Pending', section: 'dr-states', Component: States.PaymentPendingScreen },
   { id: 'dr-st-payout-failed', code: 'D14', title: 'Payment Failed', section: 'dr-states', Component: States.PayoutFailedScreen },
-  { id: 'dr-st-video-lost', code: 'D15', title: 'Video Connection Lost', section: 'dr-states', Component: States.VideoLostScreen, statusTone: 'light', indicatorTone: 'light', note: 'Offers an audio fallback before ending the call.' },
-  { id: 'dr-st-audio-lost', code: 'D16', title: 'Audio Connection Lost', section: 'dr-states', Component: States.AudioLostScreen, statusTone: 'light', indicatorTone: 'light' },
-  { id: 'dr-st-not-joined', code: 'D17', title: 'Patient Hasn’t Joined', section: 'dr-states', Component: States.PatientNotJoinedScreen, note: 'Gives the doctor something useful to do while waiting.' },
+  { id: 'dr-st-video-lost', code: 'D15', title: 'Video Connection Lost', section: 'dr-states', Component: withAppointment(States.VideoLostScreen), statusTone: 'light', indicatorTone: 'light', note: 'Offers an audio fallback before ending the call.' },
+  { id: 'dr-st-audio-lost', code: 'D16', title: 'Audio Connection Lost', section: 'dr-states', Component: withAppointment(States.AudioLostScreen), statusTone: 'light', indicatorTone: 'light' },
+  { id: 'dr-st-not-joined', code: 'D17', title: 'Patient Hasn’t Joined', section: 'dr-states', Component: withAppointment(States.PatientNotJoinedScreen), note: 'Gives the doctor something useful to do while waiting.' },
   { id: 'dr-st-running-late', code: 'D18', title: 'Doctor Running Late', section: 'dr-states', Component: States.RunningLateScreen, note: 'Names every affected patient and the new time.' },
   { id: 'dr-st-rx-failed', code: 'D19', title: 'Prescription Failed', section: 'dr-states', Component: States.PrescriptionFailedScreen },
   { id: 'dr-st-report-unavailable', code: 'D20', title: 'Report Unavailable', section: 'dr-states', Component: States.ReportUnavailableScreen },

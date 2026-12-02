@@ -33,16 +33,16 @@ export interface StatementSummary {
   paidOut: number;
 }
 
+/** The month's statement PDF (GET doctor/statements/:month/pdf), for the file viewer. */
+export const statementPdfPath = (period: string) => `doctor/statements/${monthOf(period)}/pdf`;
+
 /** GET /doctor/statements/:month: the month's totals (the PDF is at …/pdf). */
 export function fetchStatementSummary(period: string): Promise<StatementSummary> {
   return api.get<StatementSummary>(`doctor/statements/${monthOf(period)}`);
 }
 
 export const liveEarningsService: EarningsService = {
-  /**
-   * The app shows statements as a summary: the PDF (GET /doctor/statements/:month/pdf)
-   * needs an authenticated download and a file viewer, which the app doesn't have yet.
-   */
+  /** Checks the month's statement exists (the earnings screen opens its PDF in the file viewer). */
   async requestStatement(period) {
     await fetchStatementSummary(period);
   },

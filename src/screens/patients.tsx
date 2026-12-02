@@ -23,7 +23,7 @@ import { ModalSheet, StateBlock } from '../components/ui/Feedback'
 import { Loader } from '../components/ui/Loader'
 import { useNav } from '../navigation/navigation'
 import { useCurrentPatient } from '../store/context'
-import { openPrescriptionForPatient, selectPatient } from '../store/flows'
+import { selectPatient, startPrescriptionFor } from '../store/flows'
 import { usePrescriptions } from '../store/prescriptions'
 import { countAwaiting, filterPatients, useRecords, type PatientFilter } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -191,6 +191,20 @@ export function PatientProfileScreen() {
               </Div>
             ))}
           </Div>
+          {LIVE && (
+            <>
+              <P className="mb-2.5 mt-4 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Current medicines</P>
+              <Div className="gap-2">
+                {(p.medications ?? []).map((m) => (
+                  <Div key={m} className="flex-row gap-2.5">
+                    <Span className="mt-[8px] h-[5px] w-[5px] shrink-0 rounded-full bg-vital-600" />
+                    <P className="text-body leading-[21px] text-ink-800">{m}</P>
+                  </Div>
+                ))}
+                {!p.medications?.length && <P className="text-body text-ink-400">None recorded</P>}
+              </Div>
+            </>
+          )}
           <Divider className="my-3" />
           <KeyValue label="Last consultation" value={p.lastConsult} />
           {p.nextAppointment && <KeyValue label="Next appointment" value={p.nextAppointment} tone="success" />}
@@ -254,8 +268,7 @@ export function PatientProfileScreen() {
           <Button
             className="flex-1"
             onClick={() => {
-              openPrescriptionForPatient(p.id)
-              nav.navigate('dr-rx-create')
+              if (startPrescriptionFor(p.id)) nav.navigate('dr-rx-create')
             }}
           >
             New prescription
@@ -406,8 +419,7 @@ export function PatientPrescriptionsScreen() {
       <StickyBar>
         <Button
           onClick={() => {
-            openPrescriptionForPatient(p.id)
-            nav.navigate('dr-rx-create')
+            if (startPrescriptionFor(p.id)) nav.navigate('dr-rx-create')
           }}
           icon={<Plus className="h-[17px] w-[17px]" strokeWidth={2.6} />}
         >
@@ -438,6 +450,24 @@ export function ReportsScreen() {
   const open = (r: Report) => {
     useSelection.getState().select({ reportId: r.id, patientId: p.id })
     nav.navigate(r.status === 'pending' ? 'dr-st-report-unavailable' : 'dr-report-detail')
+  }
+
+  // Live, no patient chosen (never another patient's reports): reports are on each patient's record.
+  if (LIVE && !p.id) {
+    return (
+      <Screen background="bg-canvas">
+        <ScreenHeader title="Diagnostic reports" onBack={nav.back} />
+        <Div className=" flex-1 flex-col justify-center pb-[120px]">
+          <StateBlock
+            tone="brand"
+            icon={<UsersRound className="h-[31px] w-[31px]" strokeWidth={1.8} />}
+            title="Choose a patient"
+            body="Lab reports are on each patient’s record. Open a patient to review theirs."
+            primary={<Button onClick={() => nav.resetTo('dr-patients')}>Go to patients</Button>}
+          />
+        </Div>
+      </Screen>
+    )
   }
 
   return (

@@ -17,7 +17,8 @@ export const NO_PATIENT: Patient = { id: '', name: '', age: 0, gender: 'Male', b
 export function useCurrentAppointment(fallback = DEFAULT_APPT_ID) {
   const selected = useSelection((s) => s.apptId);
   const appointments = useAppointments((s) => s.appointments);
-  if (LIVE) return appointments.find((a) => a.id === selected) ?? appointments[0] ?? NO_APPOINTMENT;
+  // Live: only the selected appointment, never another one (a wrong fallback could start another patient's consultation).
+  if (LIVE) return appointments.find((a) => a.id === selected) ?? NO_APPOINTMENT;
   return appointments.find((a) => a.id === (selected ?? fallback)) ?? appointments[2];
 }
 
@@ -26,7 +27,7 @@ export function useCurrentPatient(fallback?: string) {
   const patients = useRecords((s) => s.patients);
   if (LIVE) {
     const id = selected ?? fallback;
-    return patients.find((p) => p.id === id) ?? patients[0] ?? NO_PATIENT;
+    return patients.find((p) => p.id === id) ?? NO_PATIENT;
   }
   const id = selected ?? fallback ?? patients[0].id;
   return patients.find((p) => p.id === id) ?? patients[0];

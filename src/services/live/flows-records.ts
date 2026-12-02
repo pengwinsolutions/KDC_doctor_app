@@ -44,7 +44,8 @@ function newDraft(key: string, init: { patientId: string; apptId?: string; diagn
     medicines: [],
     advice: [],
     investigations: [],
-    followUp: { required: true, date: FOUR_WEEKS_OUT(), mode: 'video', note: '' },
+    // Off until the doctor asks for one on the prescription (sent with it; it can't be added after issuing).
+    followUp: { required: false, date: FOUR_WEEKS_OUT(), mode: 'video', note: '' },
     status: 'draft',
   };
 }
@@ -138,6 +139,8 @@ async function pullServerDraft(apptId: string) {
 
 /** The patient's consultation in progress with this doctor, if any. */
 const inProgressFor = (patientId: string) => useAppointments.getState().appointments.find((a) => a.patientId === patientId && a.status === 'in-progress');
+/** A prescription can be issued only inside this patient's consultation (the server refuses one without). */
+export const hasConsultationFor = (patientId: string) => Boolean(inProgressFor(patientId));
 
 export function openPrescriptionForPatient(patientId: string): string {
   const consult = inProgressFor(patientId);

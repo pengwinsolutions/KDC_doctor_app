@@ -2,14 +2,19 @@ import type { DoctorNotification } from '../../types';
 import type { NotificationsService } from '../notifications';
 import { api } from './http';
 
-/** The doctor's inbox (/me/notifications): one call per notification, or "all read" when many. */
+/** Most ids one bulk call takes (the server's MAX_BULK). */
+const BULK = 100;
+
+/**
+ * The doctor's inbox (/me/notifications): exactly the notifications given are marked read (POST bulk,
+ * in batches), never the whole inbox. Ids that aren't the server's numbers are skipped.
+ */
 export const liveNotificationsService: NotificationsService = {
   async markRead(ids) {
-    if (ids.length > 3) {
-      await api.post('me/notifications/read-all', {});
-      return;
+    const numeric = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    for (let i = 0; i < numeric.length; i += BULK) {
+      await api.post('me/notifications/bulk', { ids: numeric.slice(i, i + BULK), action: 'read' });
     }
-    await Promise.all(ids.map((id) => api.post(`me/notifications/${encodeURIComponent(id)}/read`, { read: true })));
   },
 };
 

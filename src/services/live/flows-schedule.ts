@@ -25,14 +25,18 @@ export async function loadSchedule() {
   await loadAll();
 }
 
-/** "On duty" is the server's; the switch moves at once and goes back if the server says no. */
-export function setOnDuty(on: boolean) {
+/** "On duty" is the server's; the switch moves at once and goes back if the server says no. Resolves true once saved. */
+export async function setOnDuty(on: boolean): Promise<boolean> {
   const before = useAppointments.getState().onDuty;
   useAppointments.setState({ onDuty: on });
-  api.put('doctor/duty', { onDuty: on }).catch((e) => {
+  try {
+    await api.put('doctor/duty', { onDuty: on });
+    return true;
+  } catch (e) {
     useAppointments.setState({ onDuty: before });
     showToast(messageOf(e, 'Couldn’t change your duty status'), 'critical');
-  });
+    return false;
+  }
 }
 
 /** No app creates patient requests yet (the server has no accept step); this only clears the badge. */
@@ -137,23 +141,36 @@ export async function completeWithoutPrescription(apptId: string): Promise<boole
   }
 }
 
-/** The server allows it from Settings → noShowAfterMinutes after the start, if the consultation never began. */
-export function markNoShow(apptId: string) {
-  if (!apptOf(apptId)) return;
-  useConsultation.getState().clearActive();
-  api.post(`doctor/appointments/${encodeURIComponent(apptId)}/no-show`, {}).then(refresh, (e) => {
+/**
+ * The server allows it from Settings → noShowAfterMinutes after the start, if the consultation never
+ * began (and refuses it, with the reason, otherwise). Resolves true only once the server recorded it.
+ */
+export async function markNoShow(apptId: string): Promise<boolean> {
+  if (!apptOf(apptId)) return false;
+  try {
+    await api.post(`doctor/appointments/${encodeURIComponent(apptId)}/no-show`, {});
+  } catch (e) {
     showToast(messageOf(e, 'Couldn’t mark the no-show'), 'critical');
-    refresh();
-  });
+    await refresh();
+    return false;
+  }
+  useConsultation.getState().clearActive();
+  await refresh();
+  return true;
 }
 
-/** The patient is refunded in full and told. */
-export function cancelAppointment(apptId: string) {
-  if (!apptOf(apptId)) return;
-  api.post(`doctor/appointments/${encodeURIComponent(apptId)}/cancel`, { reason: 'Cancelled by the doctor' }).then(refresh, (e) => {
+/** The patient is refunded in full and told (with the doctor's reason). Resolves true once the server cancelled it. */
+export async function cancelAppointment(apptId: string, reason = 'Cancelled by the doctor'): Promise<boolean> {
+  if (!apptOf(apptId)) return false;
+  try {
+    await api.post(`doctor/appointments/${encodeURIComponent(apptId)}/cancel`, { reason });
+  } catch (e) {
     showToast(messageOf(e, 'Couldn’t cancel the appointment'), 'critical');
-    refresh();
-  });
+    await refresh();
+    return false;
+  }
+  await refresh();
+  return true;
 }
 
 /** Any free, unblocked future time; the server says why not otherwise. */

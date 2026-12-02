@@ -49,8 +49,16 @@ export const useConsultation = create<ConsultationState>()(
         const active = get().active;
         set((s) => (s.active && !s.active.endedAt ? { active: { ...s.active, endedAt: Date.now() } } : s));
         // Live: the call ends on the server too (completing comes with the prescription or "complete").
+        // One retry after a short wait; if it still fails the doctor is told (the call would stay open on the server).
         if (LIVE && active && !active.endedAt) {
-          void Promise.resolve(require('../services/live/http') as typeof import('../services/live/http')).then((m) => m.api.post(`doctor/consultations/${encodeURIComponent(active.apptId)}/end`, {})).catch(() => undefined);
+          const { api } = require('../services/live/http') as typeof import('../services/live/http');
+          const post = () => api.post(`doctor/consultations/${encodeURIComponent(active.apptId)}/end`, {});
+          void post()
+            .catch(() => new Promise((r) => setTimeout(r, 2000)).then(post))
+            .catch((e: unknown) => {
+              const { showToast } = require('./toast') as typeof import('./toast');
+              showToast('Couldn’t end the call', 'critical', e instanceof Error ? `${e.message} Open the consultation and end it again.` : 'Open the consultation and end it again.');
+            });
         }
       },
       clearActive: () => set({ active: null }),

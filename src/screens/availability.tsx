@@ -82,7 +82,7 @@ export function AvailabilityScreen() {
                 <Span className="text-[11.5px] font-bold text-caution-700">Not verified</Span>
               </Btn>
             ) : (
-              <Toggle on={onDuty} onClick={() => setOnDuty(!onDuty)} />
+              <Toggle on={onDuty} onClick={() => void setOnDuty(!onDuty)} />
             )}
           </Div>
         </Card>
@@ -544,9 +544,16 @@ export function BlockTimeScreen() {
   const openConfirm = () => (affected.length ? form.handleSubmit(() => setConfirming(true))() : confirm())
   const confirm = form.handleSubmit(async (v) => {
     setBusy(true)
-    await blockTime(v)
-    setBusy(false)
-    setConfirming(false)
+    try {
+      await blockTime(v)
+    } catch (e) {
+      // The server's reason (overlaps another block, in the past…); the form stays to fix it.
+      showToast('Couldn’t block this time', 'critical', e instanceof Error ? e.message : undefined)
+      return
+    } finally {
+      setBusy(false)
+      setConfirming(false)
+    }
     showToast('Time blocked')
     nav.navigate('dr-availability')
   })
@@ -637,7 +644,7 @@ export function BlockTimeScreen() {
             tone="critical"
             icon={<Info className="h-[16px] w-[16px]" strokeWidth={2.2} />}
             title={`${affected.length} appointment${affected.length === 1 ? '' : 's'} fall in this period`}
-            body="Blocking will notify these patients and offer them your next available slots."
+            body={LIVE ? "Blocking cancels these appointments. The patients are notified and refunded in full." : "Blocking will notify these patients and offer them your next available slots."}
           />
         )}
       </Div>
@@ -672,7 +679,7 @@ export function BlockTimeScreen() {
           {affected.length === 0 && <P className="text-body text-ink-500">No booked patients are affected.</P>}
           {affected.length > 0 && (
             <P className="text-body-sm font-semibold text-critical-700">
-              These patients will be cancelled and offered your next available slots:
+              {LIVE ? "These appointments will be cancelled, and the patients notified and refunded:" : "These patients will be cancelled and offered your next available slots:"}
             </P>
           )}
           {affected.map((a) => (

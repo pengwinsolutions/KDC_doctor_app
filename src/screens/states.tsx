@@ -336,7 +336,8 @@ export function ApiErrorScreen() {
           </Button>
         }
       />
-      <P className="mt-7 text-center text-caption tabular-nums text-ink-300">Reference KDC-DR-5118 · 11:42 AM</P>
+      {/* Live: no made-up reference; the time helps support find it in the server log. */}
+      <P className="mt-7 text-center text-caption tabular-nums text-ink-300">{LIVE ? `Happened at ${nowTime()}` : 'Reference KDC-DR-5118 · 11:42 AM'}</P>
     </StateScreen>
   )
 }
@@ -346,6 +347,10 @@ export function ApiErrorScreen() {
 export function OffDutyScreen() {
   const nav = useNav()
   const held = useAppointments((st) => st.heldRequests.length)
+  // Live: what is really booked (the server keeps booked visits; only new bookings pause).
+  const next = useAppointments((st) => st.appointments.filter((a) => a.status === 'upcoming' && a.dateKey >= TODAY_KEY).sort((a, b) => a.dateKey.localeCompare(b.dateKey) || minutesOf(a.time) - minutesOf(b.time))[0])
+  const booked = useAppointments((st) => st.appointments.filter((a) => a.status === 'upcoming' && a.dateKey >= TODAY_KEY).length)
+  const [busy, setBusy] = React.useState(false)
   return (
     <Screen background="bg-canvas" padBottom={false}>
       <Div className=" flex-1 flex-col justify-center pb-[140px]">
@@ -355,12 +360,20 @@ export function OffDutyScreen() {
           body="New bookings are paused. Patients see your next available session instead of an empty calendar."
         />
         <Div className="mt-8 px-5">
-          <Card elevation="tile">
-            <KeyValue label="Off since" value="Today, 1:00 PM" />
-            <KeyValue label="Next session" value="Tomorrow, 9:00 AM" />
-            <Divider className="my-2.5" />
-            <KeyValue label="Requests held" value={`${held} patient${held === 1 ? '' : 's'}`} tone="critical" />
-          </Card>
+          {LIVE ? (
+            <Card elevation="tile">
+              <KeyValue label="Already booked" value={`${booked} appointment${booked === 1 ? '' : 's'}`} />
+              <KeyValue label="Next appointment" value={next ? `${next.date.replace(/, \d{4}$/, '')}, ${next.time}` : 'None booked'} />
+              <P className="mt-2 text-caption leading-[17px] text-ink-400">Booked appointments stay on your schedule. Cancel them from the appointment if you can’t see the patient.</P>
+            </Card>
+          ) : (
+            <Card elevation="tile">
+              <KeyValue label="Off since" value="Today, 1:00 PM" />
+              <KeyValue label="Next session" value="Tomorrow, 9:00 AM" />
+              <Divider className="my-2.5" />
+              <KeyValue label="Requests held" value={`${held} patient${held === 1 ? '' : 's'}`} tone="critical" />
+            </Card>
+          )}
         </Div>
       </Div>
 
@@ -368,9 +381,13 @@ export function OffDutyScreen() {
         <Div className="gap-2.5">
           <Button
             variant="success"
-            onClick={() => {
-              setOnDuty(true)
-              nav.resetTo('dr-home', 'home')
+            loading={busy}
+            onClick={async () => {
+              setBusy(true)
+              const ok = await setOnDuty(true)
+              setBusy(false)
+              // Stays here if the server said no (the reason was shown).
+              if (ok) nav.resetTo('dr-home', 'home')
             }}
           >
             Go on duty
@@ -398,14 +415,17 @@ export function PatientCancelledScreen() {
         <StateBlock
           tone="critical"
           icon={<CalendarOff className="h-[31px] w-[31px]" strokeWidth={1.8} />}
-          title={appt ? 'Appointment cancelled' : 'Patient cancelled'}
+          title={appt || LIVE ? 'Appointment cancelled' : 'Patient cancelled'}
           body={
             appt && cancelledPatient
               ? `You cancelled ${cancelledPatient.name}'s ${appt.time} ${MODE[appt.mode].full.toLowerCase()}. They have been notified and refunded.`
-              : 'Meera Pillai cancelled the 11:30 AM video consultation 42 minutes before the start time.'
+              : LIVE
+                ? 'The appointment was cancelled. The patient has been notified and refunded.'
+                : 'Meera Pillai cancelled the 11:30 AM video consultation 42 minutes before the start time.'
           }
         />
-        <Div className="mt-7 px-6">
+        {/* Live: only the real appointment's details, never demo figures. */}
+        {(appt || !LIVE) && <Div className="mt-7 px-6">
           <Card elevation="tile">
             <KeyValue label="Appointment" value={appt?.id ?? 'KDC-AP-88412'} />
             <KeyValue label="Cancelled at" value={LIVE ? nowTime() : '10:48 AM'} />
@@ -418,7 +438,7 @@ export function PatientCancelledScreen() {
               </P>
             )}
           </Card>
-        </Div>
+        </Div>}
       </Div>
 
       <StickyBar>
@@ -441,13 +461,31 @@ function minutesSince(appt: { dateKey: string; time: string }, now = new Date())
   return Math.max(0, now.getHours() * 60 + now.getMinutes() - minutesOf(appt.time))
 }
 
+/** Live: seconds since an appointment's start today (0 before it, or on another day). */
+export function secondsSince(appt: { dateKey: string; time: string }, now = new Date()): number {
+  if (appt.dateKey !== TODAY_KEY || !appt.time) return 0
+  return Math.max(0, now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() - minutesOf(appt.time) * 60)
+}
+/** "01:42"; past an hour "1:02:05". */
+export const clockOf = (sec: number) => {
+  const h = Math.floor(sec / 3600)
+  const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, '0')
+  const ss = String(sec % 60).padStart(2, '0')
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
+
 export function NoShowScreen() {
   const nav = useNav()
   const [calling, setCalling] = React.useState(false)
   const appt = useCurrentAppointment('KDC-AP-88444')
   const p = useRecords((st) => st.patientById(appt.patientId))
-  const mark = () => {
-    markNoShow(appt.id)
+  const [marking, setMarking] = React.useState(false)
+  // Only once the server recorded it: it refuses too early, or once the call started (and says why).
+  const mark = async () => {
+    setMarking(true)
+    const ok = await markNoShow(appt.id)
+    setMarking(false)
+    if (!ok) return
     showToast(`${p.name} marked as no-show`, 'info')
     nav.resetTo('dr-home', 'home')
   }
@@ -492,10 +530,13 @@ export function NoShowScreen() {
             Wait 5 more minutes
           </Button>
           <Div className="flex-row gap-2.5">
-            <Button variant="tertiary" className="flex-1" onClick={() => setCalling(true)}>
-              Call patient
-            </Button>
-            <Button variant="danger" className="flex-1" onClick={mark}>
+            {/* Live: there's no way to ring the patient from the app (their number is masked). */}
+            {!LIVE && (
+              <Button variant="tertiary" className="flex-1" onClick={() => setCalling(true)}>
+                Call patient
+              </Button>
+            )}
+            <Button variant="danger" className="flex-1" loading={marking} onClick={mark}>
               Mark no-show
             </Button>
           </Div>
@@ -542,23 +583,36 @@ export function PayoutFailedScreen() {
         <StateBlock
           tone="critical"
           icon={<CircleAlert className="h-[31px] w-[31px]" strokeWidth={1.8} />}
-          title="Payout could not be credited"
-          body="Your bank rejected the transfer because the account name did not match. The money is safe and has been returned to your KDC+ balance."
+          title={LIVE && !failed ? 'No failed payouts' : 'Payout could not be credited'}
+          body={
+            LIVE
+              ? failed
+                ? `Your bank couldn’t accept the transfer${failed.reason ? `: ${failed.reason}` : ''}. The money is safe and stays in your KDC+ balance until it is paid out again.`
+                : 'Your payouts are going through. If one fails, the reason shows here.'
+              : 'Your bank rejected the transfer because the account name did not match. The money is safe and has been returned to your KDC+ balance.'
+          }
         />
-        <Div className="mt-7 px-6">
-          <Card elevation="tile">
-            <KeyValue label="Amount" value={rupee(failed?.amount ?? 41200)} strong />
-            <KeyValue label="Attempted" value={failed?.attempted ?? '08 Oct 2026, 6:30 PM'} />
-            <KeyValue label="Account" value={failed?.account ?? `${bank.name.split(' ')[0]} •••• ${bank.account.slice(-4)}`} />
-            <Divider className="my-2.5" />
-            <KeyValue label="Reason" value={failed?.reason ?? 'Name mismatch'} tone="critical" />
-          </Card>
-        </Div>
+        {/* Live: only the real failure's figures, never demo ones. */}
+        {(failed || !LIVE) && (
+          <Div className="mt-7 px-6">
+            <Card elevation="tile">
+              <KeyValue label="Amount" value={rupee(failed?.amount ?? 41200)} strong />
+              <KeyValue label="Attempted" value={failed?.attempted ?? '08 Oct 2026, 6:30 PM'} />
+              <KeyValue label="Account" value={failed?.account ?? `${bank.name.split(' ')[0]} •••• ${bank.account.slice(-4)}`} />
+              <Divider className="my-2.5" />
+              <KeyValue label="Reason" value={failed?.reason || (LIVE ? 'Not given by the bank' : 'Name mismatch')} tone="critical" />
+            </Card>
+          </Div>
+        )}
       </Div>
 
       <StickyBar>
         <Div className="gap-2.5">
-          <Button onClick={() => nav.navigate('dr-bank-edit')}>Update bank details</Button>
+          {LIVE && !failed ? (
+            <Button onClick={() => nav.back()}>Back to earnings</Button>
+          ) : (
+            <Button onClick={() => nav.navigate('dr-bank-edit')}>Update bank details</Button>
+          )}
           <Button variant="text" onClick={() => nav.navigate('dr-support')}>
             Contact support
           </Button>
@@ -670,6 +724,14 @@ export function PatientNotJoinedScreen() {
   const [reminded, setReminded] = React.useState(false)
   const appt = useCurrentAppointment()
   const waitingPatient = useRecords((st) => st.patientById(appt.patientId))
+  // Live: the real wait since the scheduled start, ticking.
+  const [now, setNow] = React.useState(() => new Date())
+  React.useEffect(() => {
+    if (!LIVE) return
+    const t = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const waited = LIVE ? secondsSince(appt, now) : 102
   return (
     <Screen background="bg-canvas" padBottom={false}>
       <ScreenHeader title="Waiting room" />
@@ -682,12 +744,12 @@ export function PatientNotJoinedScreen() {
 
         <P className="mt-6 text-center text-title-md text-ink-900">Waiting for {waitingPatient.name.split(' ')[0]}</P>
         <P className="mt-2.5 max-w-[300px] text-center text-body-lg leading-[23px] text-ink-500">
-          The patient has been notified that you are ready. They usually join within two minutes.
+          {LIVE ? 'The consultation is open. Patients usually join within a few minutes of the start time.' : 'The patient has been notified that you are ready. They usually join within two minutes.'}
         </P>
 
         <Div className="mt-6 flex-row items-center gap-2.5 rounded-chip bg-white px-4 py-3 shadow-tile">
           <Timer className="h-[16px] w-[16px] text-brand-600" strokeWidth={2.3} />
-          <Span className="font-display text-[18px] font-bold tabular-nums text-ink-900">01:42</Span>
+          <Span className="font-display text-[18px] font-bold tabular-nums text-ink-900">{clockOf(waited)}</Span>
           <Span className="text-body-sm text-ink-400">waiting</Span>
         </Div>
 
@@ -715,9 +777,12 @@ export function PatientNotJoinedScreen() {
 
       <StickyBar>
         <Div className="flex-row gap-2.5">
-          <Button variant="tertiary" className="flex-1" disabled={reminded} onClick={() => setReminded(true)}>
-            {reminded ? 'Reminder sent' : 'Send reminder'}
-          </Button>
+          {/* Live: no reminder route on the server, so no button that pretends to send one. */}
+          {!LIVE && (
+            <Button variant="tertiary" className="flex-1" disabled={reminded} onClick={() => setReminded(true)}>
+              {reminded ? 'Reminder sent' : 'Send reminder'}
+            </Button>
+          )}
           <Button variant="tertiary" className="flex-1 !text-critical-600" onClick={() => nav.navigate('dr-st-noshow')}>
             Mark no-show
           </Button>
@@ -775,7 +840,12 @@ export function RunningLateScreen() {
         <Div className="gap-2.5">
           <Button
             onClick={async () => {
-              await notifyRunningLate()
+              try {
+                await notifyRunningLate()
+              } catch (e) {
+                showToast('Couldn’t notify your patients', 'critical', e instanceof Error ? e.message : undefined)
+                return
+              }
               showToast(LIVE ? `${count} patient${count === 1 ? '' : 's'} notified of the new times` : '3 patients notified of the new times')
               nav.resetTo('dr-home', 'home')
             }}
@@ -826,7 +896,7 @@ export function PrescriptionFailedScreen() {
               <Div className="min-w-0 flex-1">
                 <P className="truncate text-body-lg font-semibold text-ink-900">{failedPatient.name}</P>
                 <P className="truncate text-caption tabular-nums text-ink-400">
-                  {rx?.id ?? 'KDC-RX-2026-91037'} · {rx?.medicines.length ?? 2} medicines
+                  {rx?.id ?? (LIVE ? 'Draft' : 'KDC-RX-2026-91037')} · {rx?.medicines.length ?? (LIVE ? 0 : 2)} medicines
                 </P>
               </Div>
               <StatusBadge tone="critical" dot>
@@ -864,7 +934,9 @@ export function PrescriptionFailedScreen() {
 export function ReportUnavailableScreen() {
   const nav = useNav()
   const addNotification = useNotifications((st) => st.add)
-  const reportId = useSelection((st) => st.reportId) ?? 'KDC-LR-78004'
+  const reportId = useSelection((st) => st.reportId) ?? (LIVE ? '' : 'KDC-LR-78004')
+  // Live: the report's own test, lab and date (never the demo's).
+  const report = useRecords((st) => st.reports.find((r) => r.id === reportId))
   return (
     <Screen background="bg-canvas" padBottom={false}>
       <ScreenHeader title="Report" subtitle={reportId} />
@@ -872,8 +944,23 @@ export function ReportUnavailableScreen() {
         <StateBlock
           icon={<FileX2 className="h-[31px] w-[31px]" strokeWidth={1.8} />}
           title="Report not released yet"
-          body="The sample is still being processed at Dr. Lal PathLabs. Results are released only after a pathologist signs them off."
+          body={
+            LIVE
+              ? `The sample is still being processed${report?.lab ? ` at ${report.lab}` : ''}. Results are released only after the lab’s signatory signs them off.`
+              : 'The sample is still being processed at Dr. Lal PathLabs. Results are released only after a pathologist signs them off.'
+          }
         />
+        {LIVE ? (
+          report && (
+            <Div className="mt-7 px-5">
+              <Card elevation="tile">
+                <KeyValue label="Test" value={report.name} />
+                {report.lab ? <KeyValue label="Lab" value={report.lab} /> : null}
+                <KeyValue label="Booked" value={report.date} />
+              </Card>
+            </Div>
+          )
+        ) : (
         <Div className="mt-7 px-5">
           <Card elevation="tile">
             <KeyValue label="Test" value="Thyroid Profile" />
@@ -888,11 +975,13 @@ export function ReportUnavailableScreen() {
             <P className="mt-2 text-caption text-ink-400">Step 3 of 5 · Analysis in progress</P>
           </Card>
         </Div>
+        )}
       </Div>
 
       <StickyBar>
         <Div className="gap-2.5">
-          <Button
+          {/* Live: the server tells the doctor when a patient's report is released; no local reminder that pretends to. */}
+          {!LIVE && <Button
             variant="tertiary"
             onClick={() => {
               addNotification({ category: 'Patients', title: 'Reminder set', body: `We will notify you when ${reportId} is released.` })
@@ -901,7 +990,7 @@ export function ReportUnavailableScreen() {
             icon={<Bell className="h-[16px] w-[16px]" strokeWidth={2.2} />}
           >
             Notify me when released
-          </Button>
+          </Button>}
           <Button variant="text" onClick={() => nav.navigate('dr-reports')}>
             Back to reports
           </Button>

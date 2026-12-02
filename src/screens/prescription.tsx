@@ -44,6 +44,7 @@ import { nextUpcoming } from '../store/selectors'
 import { showToast } from '../store/toast'
 import { injectFailure } from '../services'
 import { LIVE } from '../services/config'
+import { loadAppointment } from '../services/live/sync-schedule'
 import { useEarnings } from '../store/earnings'
 import type { CatalogMedicine, Mode, PrescribedMedicine } from '../types'
 import { addDays, dateOptions, dayMonthLong, keyOfLabel, longDate, nowTime, TODAY_KEY } from '../utils/date'
@@ -70,6 +71,12 @@ export function CreatePrescriptionScreen() {
   const nav = useNav()
   const { key, rx } = useCurrentRx()
   const patient = useRecords((st) => st.patientById(rx?.patientId ?? ''))
+  // Live: the patient's allergies and current medicines from the server before prescribing (the
+  // allergy banner and the add-medicine check read them; a repeat within a minute is skipped).
+  const apptId = rx?.apptId
+  React.useEffect(() => {
+    if (LIVE && apptId) loadAppointment(apptId).catch(() => undefined)
+  }, [apptId])
   const updateDraft = usePrescriptions((st) => st.updateDraft)
   const saveMedicine = usePrescriptions((st) => st.saveMedicine)
   const removeMedicine = usePrescriptions((st) => st.removeMedicine)
@@ -653,7 +660,8 @@ export function PrescriptionSentScreen() {
   const netFee = Math.round((appt?.fee ?? 0) * (1 - commissionPct / 100))
   if (!rx) return <Screen background="bg-white" padBottom={false}><Div /></Screen>
 
-  const nextStep = () => nav.navigate(rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
+  // Live: the follow-up went out with the prescription (it can't be added after issuing).
+  const nextStep = () => nav.navigate(!LIVE && rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
 
   return (
     <Screen background="bg-white" padBottom={false}>
@@ -681,7 +689,7 @@ export function PrescriptionSentScreen() {
               <PatientMeta patient={patient} />
             </Div>
             <StatusBadge tone="success" dot>
-              Delivered
+              {LIVE ? 'Sent' : 'Delivered'}
             </StatusBadge>
           </Div>
           <Divider />
@@ -689,7 +697,7 @@ export function PrescriptionSentScreen() {
             <KeyValue label="Prescription ID" value={rx.id} />
             <KeyValue label="Date" value={rx.date} />
             <KeyValue label="Medicines" value={`${rx.medicines.length} ${rx.medicines.length === 1 ? 'item' : 'items'}`} />
-            <KeyValue label="Follow-up" value={rx.followUp.date} tone="success" />
+            <KeyValue label="Follow-up" value={rx.followUp.required ? rx.followUp.date : 'Not required'} tone={rx.followUp.required ? 'success' : undefined} />
           </Div>
         </Card>
 
@@ -730,9 +738,11 @@ export function PrescriptionSentScreen() {
             >
               View prescription
             </Button>
-            <Button variant="tertiary" className="flex-1" onClick={() => nav.navigate('dr-followup')}>
-              Start follow-up
-            </Button>
+            {!LIVE && (
+              <Button variant="tertiary" className="flex-1" onClick={() => nav.navigate('dr-followup')}>
+                Start follow-up
+              </Button>
+            )}
           </Div>
         </Div>
       </StickyBar>

@@ -19,5 +19,7 @@ export const useToastStore = create<{ current: ToastMessage | null; clear: (id: 
 export function showToast(title: string, tone: ToastTone = 'success', body?: string) {
   const id = nextId++;
   useToastStore.setState({ current: { id, tone, title, body } });
-  setTimeout(() => useToastStore.getState().clear(id), 2400);
+  // unref: a toast's timer never keeps a test process (Node) alive; phones have no unref.
+  const t: unknown = setTimeout(() => useToastStore.getState().clear(id), 2400);
+  (t as { unref?: () => void }).unref?.();
 }

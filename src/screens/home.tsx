@@ -36,8 +36,9 @@ import { BankNudge } from '../components/doctor/BankNudge'
 import { useAppointments } from '../store/appointments'
 import { useAvailability } from '../store/availability'
 import { LIVE } from '../services/config'
+import { showToast } from '../store/toast'
 import { useDoctor } from '../store/doctor'
-import { acceptRequest, explainDutyLocked, openPrescriptionForPatient, roomFor, selectAppointment, selectPatient, setOnDuty } from '../store/flows'
+import { acceptRequest, explainDutyLocked, openPrescriptionForPatient, roomFor, selectAppointment, selectPatient, setOnDuty, startPrescriptionFor } from '../store/flows'
 import { useDutyLocked } from '../store/verification'
 import { useNotifications } from '../store/notifications'
 import { countAwaiting, useRecords } from '../store/records'
@@ -93,10 +94,11 @@ export function DoctorHomeScreen() {
       : [a],
   )
 
-  const toggleDuty = () => {
+  const toggleDuty = async () => {
     if (dutyLocked) return explainDutyLocked()
-    setOnDuty(!onDuty)
-    if (onDuty) nav.navigate('dr-st-off-duty')
+    const goingOff = onDuty
+    // The off-duty screen only once the server has taken the change (it says why if not).
+    if ((await setOnDuty(!onDuty)) && goingOff) nav.navigate('dr-st-off-duty')
   }
   const join = (a: Appointment) => {
     selectAppointment(a.id)
@@ -110,10 +112,16 @@ export function DoctorHomeScreen() {
   const startConsult = () => {
     const target = inProgress.find((a) => !a.awaitingNotes) ?? waiting.find((a) => !a.requested) ?? next
     if (target) join(target)
+    // Live: nothing to start (never an empty waiting room, or another patient's).
+    else if (LIVE) showToast('No consultation to start', 'info', 'Your next appointment will show here when it’s due.')
     else nav.navigate('dr-waiting-room')
   }
   const openAction = (a: PendingAction) => {
-    if (a.patientId && (a.screen === 'dr-rx-create' || a.screen === 'dr-followup')) openPrescriptionForPatient(a.patientId)
+    if (a.patientId && a.screen === 'dr-rx-create') {
+      if (startPrescriptionFor(a.patientId)) nav.navigate(a.screen)
+      return
+    }
+    if (a.patientId && a.screen === 'dr-followup') openPrescriptionForPatient(a.patientId)
     else if (a.patientId) selectPatient(a.patientId)
     nav.navigate(a.screen)
   }

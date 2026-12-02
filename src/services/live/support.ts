@@ -1,5 +1,6 @@
 import type { SupportService } from '../support';
-import { api } from './http';
+import type { PickedFile } from '../../types';
+import { api, upload } from './http';
 import { loadTicket } from './sync-account';
 
 /** Support tickets (/me/support-tickets). The app's form has no topic picker, so tickets are filed under "Other". */
@@ -14,3 +15,10 @@ export const liveSupportService: SupportService = {
     return { id: t.id };
   },
 };
+
+/** A file on a ticket: uploaded (purpose ticket_attachment) and sent with a message, so support can open it. */
+export async function attachToTicket(ticketId: string, file: PickedFile): Promise<void> {
+  const uploaded = await upload('ticket_attachment', file);
+  await api.post(`me/support-tickets/${encodeURIComponent(ticketId)}/messages`, { text: `Attached ${file.name}`, attachments: [uploaded.id] });
+  await loadTicket(ticketId);
+}

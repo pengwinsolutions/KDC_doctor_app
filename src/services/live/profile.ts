@@ -1,7 +1,7 @@
 import type { ProfileService } from '../profile';
-import type { DoctorProfile, Qualification } from '../../types';
+import type { DoctorProfile, PickedFile, Qualification } from '../../types';
 import { ServiceError } from '../mock';
-import { api } from './http';
+import { api, upload } from './http';
 import { loadProfile } from './sync-account';
 
 /**
@@ -58,3 +58,9 @@ export const liveProfileService: ProfileService = {
     await loadProfile();
   },
 };
+
+/** The profile photo patients see: uploaded (POST /files, purpose avatar), then set as the doctor's photo. */
+export async function savePhotoLive(file: PickedFile): Promise<void> {
+  const uploaded = await upload('avatar', file);
+  await api.patch('doctor/me', { photoFileId: uploaded.id });
+}

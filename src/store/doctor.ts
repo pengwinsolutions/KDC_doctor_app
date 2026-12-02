@@ -56,13 +56,15 @@ export const useDoctor = create<DoctorState>()(
     (set, get) => ({
       profile: LIVE ? EMPTY_PROFILE : seed.doctor(),
       qualifications: LIVE ? [] : qualifications,
+      // Live: the save reloads the profile from the server, which is what's shown (a field the server
+      // didn't take, like the name, must not look saved).
       saveProfile: async (patch) => {
         await services.profile.save(patch);
-        set((s) => ({ profile: { ...s.profile, ...patch } }));
+        if (!LIVE) set((s) => ({ profile: { ...s.profile, ...patch } }));
       },
       saveQualifications: async (items) => {
         await services.profile.saveQualifications(items);
-        set({ qualifications: items });
+        if (!LIVE) set({ qualifications: items });
       },
       fee: (mode) => get().profile.fees[mode],
     }),

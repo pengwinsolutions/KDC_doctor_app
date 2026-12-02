@@ -23,18 +23,15 @@ import { earningDates, filterEarnings, useEarnings, type EarningFilter } from '.
 import { showToast } from '../store/toast'
 import { services } from '../services'
 import { LIVE } from '../services/config'
-import { fetchStatementSummary, monthLabel } from '../services/live/earnings'
+import { monthLabel, statementPdfPath } from '../services/live/earnings'
+import { openFile } from '../store/fileViewer'
 
 /* ============================================ 31 — Earnings dashboard ==== */
 
 const requestStatement = (period: string) => {
   if (LIVE) {
-    // Live: the month's statement from the server, shown as its totals.
-    fetchStatementSummary(period)
-      .then((s) =>
-        showToast(`Statement · ${period}`, 'info', `${s.consultations} consultations · ${rupee(s.net)} earned · ${rupee(s.paidOut)} paid out · TDS ${rupee(s.tdsDeducted)}`),
-      )
-      .catch((e) => showToast('Could not load the statement', 'critical', e instanceof Error ? e.message : undefined))
+    // Live: the month's statement PDF (with the TDS summary), downloaded behind the doctor's sign-in into the file viewer.
+    void openFile(statementPdfPath(period), `Statement · ${period}`)
     return
   }
   services.earnings
@@ -215,7 +212,7 @@ export function EarningsHistoryScreen() {
           title="Earnings history"
           border={false}
           right={
-            <IconButton size={36} label="Export" onClick={() => requestStatement(filter)}>
+            <IconButton size={36} label="Export" onClick={() => requestStatement(filter === 'Last month' ? LAST_MONTH : THIS_MONTH)}>
               <Download className="h-[16px] w-[16px] text-ink-700" strokeWidth={2.2} />
             </IconButton>
           }
@@ -282,6 +279,9 @@ export function PayoutScreen() {
   const commissionPct = useEarnings((st) => st.commissionPct)
   const clearanceHours = useEarnings((st) => st.clearanceHours)
   const bank = useBank((st) => st.bank)
+  // Live: whether an account exists, and why its verification failed (as BankNudge).
+  const hasAccount = useBank((st) => st.hasAccount)
+  const bankFailure = useBank((st) => st.failure)
   return (
     <Screen background="bg-canvas" padBottom={false}>
       <ScreenHeader title="Payouts" />
@@ -327,14 +327,24 @@ export function PayoutScreen() {
           </Div>
         </Card>
 
-        {/* Bank — masked by default */}
+        {/* Bank — masked by default. Live: none yet, or verification failed, says so instead of an empty card. */}
+        {LIVE && !hasAccount ? (
+          <Card elevation="tile">
+            <P className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Settlement account</P>
+            <P className="text-body text-ink-600">Add the bank account your payouts go to. Payouts start once it’s verified.</P>
+            <Button className="mt-3" onClick={() => nav.navigate('dr-bank-edit')}>Add bank account</Button>
+          </Card>
+        ) : (
         <Card elevation="tile">
           <Div className="mb-3 flex-row items-center justify-between">
             <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Settlement account</P>
-            <StatusBadge tone={bank.status === 'verified' ? 'success' : 'caution'} dot>
-              {bank.status === 'verified' ? 'Verified' : 'Verifying'}
+            <StatusBadge tone={bank.status === 'verified' ? 'success' : LIVE && bankFailure ? 'critical' : 'caution'} dot>
+              {bank.status === 'verified' ? 'Verified' : LIVE && bankFailure ? 'Verification failed' : 'Verifying'}
             </StatusBadge>
           </Div>
+          {LIVE && bankFailure ? (
+            <P className="mb-3 rounded-[10px] bg-critical-50 px-3 py-2 text-body-sm text-critical-700">{bankFailure} Update your bank details to get paid.</P>
+          ) : null}
           <Div className="flex-row items-center gap-3.5">
             <Span className="flex-col h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[12px] bg-ink-50">
               <Landmark className="h-[18px] w-[18px] text-ink-600" strokeWidth={2.1} />
@@ -349,6 +359,7 @@ export function PayoutScreen() {
           <KeyValue label="IFSC" value={bank.ifsc} />
           <KeyValue label="Branch" value={bank.branch} />
         </Card>
+        )}
 
         <Card elevation="tile">
           <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Payout schedule</P>

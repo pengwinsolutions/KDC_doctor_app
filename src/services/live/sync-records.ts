@@ -40,7 +40,7 @@ interface ApiPatient {
   city: string | null;
   mobile: string | null;
   patientSince: string | null;
-  medical: { allergies: string[]; conditions: string[] };
+  medical: { allergies: string[]; conditions: string[]; medications?: string[] };
   consults: number;
   lastConsultation: string | null;
   nextConsultation: { code: string; startsAt: string; mode: Mode } | null;
@@ -239,6 +239,7 @@ export async function loadPatient(id: string): Promise<void> {
       since: p.patientSince ? new Date(p.patientSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '',
       conditions: p.medical.conditions,
       allergies: p.medical.allergies,
+      medications: p.medical.medications ?? [],
       consults: p.consults,
       lastConsult: dayOf(p.lastConsultation) || '—',
       nextAppointment: p.nextConsultation ? nextLabel(p.nextConsultation.startsAt) : undefined,

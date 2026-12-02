@@ -468,11 +468,14 @@ function VideoCallView({ notice }: { notice?: string | null }) {
             <IconButton size={48} tone={speaker ? 'glassActive' : 'glass'} label="Speaker" onClick={toggleSpeaker}>
               <Volume2 className="h-[20px] w-[20px]" strokeWidth={2.1} />
             </IconButton>
-            <IconButton size={48} tone="glass" label="Chat" onClick={() => setChatOpen(true)}>
-              <MessageSquare className="h-[19px] w-[19px]" strokeWidth={2.1} />
-            </IconButton>
-            {/* Long-press rehearses a dropped connection. */}
-            <IconButton size={48} tone="danger" label="End consultation" onClick={end} onLongPress={() => nav.navigate('dr-st-video-lost')}>
+            {/* Live: no chat channel to the patient exists yet, so no chat that only looks sent. */}
+            {!LIVE && (
+              <IconButton size={48} tone="glass" label="Chat" onClick={() => setChatOpen(true)}>
+                <MessageSquare className="h-[19px] w-[19px]" strokeWidth={2.1} />
+              </IconButton>
+            )}
+            {/* Demo: long-press rehearses a dropped connection (never in a real call). */}
+            <IconButton size={48} tone="danger" label="End consultation" onClick={end} onLongPress={LIVE ? undefined : () => nav.navigate('dr-st-video-lost')}>
               <PhoneOff className="h-[20px] w-[20px]" strokeWidth={2.2} />
             </IconButton>
           </Div>
@@ -585,7 +588,7 @@ function AudioCallView({ notice }: { notice?: string | null }) {
         <Div className="w-full px-8" style={{ paddingBottom: DEVICE.safeBottom + 24 }}>
           <Div className="flex-row items-center justify-center gap-6">
             <Control Icon={Volume2} label="Speaker" active={speaker} onClick={toggleSpeaker} />
-            <IconButton size={68} tone="danger" label="End call" onClick={end} onLongPress={() => nav.navigate('dr-st-audio-lost')} className="shadow-lift">
+            <IconButton size={68} tone="danger" label="End call" onClick={end} onLongPress={LIVE ? undefined : () => nav.navigate('dr-st-audio-lost')} className="shadow-lift">
               <PhoneOff className="h-[25px] w-[25px]" strokeWidth={2.2} />
             </IconButton>
             <Control Icon={MicOff} label={mic ? 'Mute' : 'Muted'} active={!mic} onClick={toggleMic} />
@@ -654,6 +657,11 @@ export function WorkspaceScreen() {
   const draft = useConsultation((st) => st.drafts[appt.id])
   const rx = usePrescriptions((st) => st.drafts[appt.id])
   const seconds = useCallClock(appt.id, 846)
+  // Live: the server's saved notes (after a restart, or from another device), so the checklist and
+  // the "notes missing" check reflect what's really saved.
+  React.useEffect(() => {
+    if (LIVE && appt.id) void loadNotes(appt.id)
+  }, [appt.id])
   const d = draft ?? { chiefComplaint: '', symptoms: [], observations: '', assessment: '', diagnosis: [], advice: [], vitals: { bp: '', pulse: '', weight: '', spo2: '' } }
 
   const filled = [
@@ -984,6 +992,9 @@ export function NotesScreen() {
       updateRx(appt.id, { diagnosis: values.diagnosis })
       showToast('Draft saved')
       nav.navigate(next)
+    } catch (e) {
+      // Nothing is lost: the notes stay on screen to save again.
+      showToast('Couldn’t save your notes', 'critical', e instanceof Error ? e.message : undefined)
     } finally {
       setSaving(false)
     }

@@ -4,6 +4,7 @@
  * blocks. Ids: an appointment is its booking code; a patient is the backend memberId.
  */
 import { upsertPatientStub } from './sync-records';
+import { useRecords } from '../../store/records';
 import type { Appointment, ApptStatus, BlockedTime, Mode, PendingAction, WorkingDay } from '../../types';
 import { useAppointments } from '../../store/appointments';
 import { useAvailability } from '../../store/availability';
@@ -153,7 +154,8 @@ export function pendingFrom(appts: Appointment[], now = new Date()): PendingActi
     const behind = nowMin - Math.min(...overdue.map((a) => minutesOf(a.time)));
     actions.push({ id: 'pa0', kind: 'followup', title: `Running ${behind} minutes behind`, body: `${overdue.length} patient${overdue.length > 1 ? 's' : ''} affected · notify them of the new times`, action: 'Review', screen: 'dr-st-running-late' });
   }
-  actions.push({ id: 'pa2', kind: 'report', title: 'Reports awaiting review', body: 'Lab reports from your patients', action: 'Review', screen: 'dr-reports' });
+  // No list of reports across patients on the server yet: they are reviewed from each patient's record.
+  actions.push({ id: 'pa2', kind: 'report', title: 'Reports awaiting review', body: 'Open a patient to review their lab reports', action: 'Review', screen: 'dr-patients' });
   return actions;
 }
 
@@ -188,6 +190,40 @@ export async function loadAppointments(): Promise<Appointment[]> {
   const appointments = rows.map(toAppointment);
   useAppointments.setState({ appointments, heldRequests: [], pendingActions: pendingFrom(appointments) });
   return appointments;
+}
+
+/** GET doctor/appointments/:code: the booking plus the patient's medical details (logged on the server as a record read). */
+interface ApiAppointmentDetail extends ApiAppointment {
+  medical: { bloodGroup: string | null; allergies: string[]; conditions: string[]; medications: string[] } | null;
+}
+
+const fresh = new Map<string, number>();
+const FRESH_MS = 60_000;
+
+/**
+ * One appointment, with what the doctor must see before treating: the patient's allergies,
+ * conditions and current medicines (the schedule list carries none of these). Upserts the
+ * appointment and merges the medical details into the patient. Called when an appointment,
+ * call or prescription opens; a repeat within a minute is skipped (`force` reloads anyway).
+ */
+export async function loadAppointment(code: string, force = false): Promise<Appointment> {
+  const known = useAppointments.getState().appointments.find((a) => a.id === code);
+  if (!force && known && Date.now() - (fresh.get(code) ?? 0) < FRESH_MS) return known;
+  const d = await api.get<ApiAppointmentDetail>(`doctor/appointments/${encodeURIComponent(code)}`);
+  fresh.set(code, Date.now());
+  const appt = toAppointment(d);
+  useAppointments.setState((s) => ({ appointments: s.appointments.some((a) => a.id === appt.id) ? s.appointments.map((a) => (a.id === appt.id ? appt : a)) : [...s.appointments, appt] }));
+  if (d.patient.memberId !== null) {
+    const id = String(d.patient.memberId);
+    upsertPatientStub({ id, name: d.patient.name, age: d.patient.age, gender: d.patient.gender });
+    if (d.medical) {
+      const m = d.medical;
+      useRecords.setState((s) => ({
+        patients: s.patients.map((p) => (p.id === id ? { ...p, allergies: m.allergies, conditions: m.conditions, medications: m.medications, blood: m.bloodGroup ?? p.blood } : p)),
+      }));
+    }
+  }
+  return appt;
 }
 
 export async function loadAvailability(): Promise<void> {

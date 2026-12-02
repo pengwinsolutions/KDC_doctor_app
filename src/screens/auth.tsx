@@ -49,10 +49,11 @@ import { loadVerification } from '../services/live/sync-account'
 import { useDoctor } from '../store/doctor'
 import { useVerification } from '../store/verification'
 import { pickDocument } from '../platform/imagePicker'
+import { savePhotoLive } from '../services/live/profile'
 import { showToast } from '../store/toast'
 import { ServiceError } from '../services'
-import { declaredSchema, loginSchema, newPasswordSchema, otpSchema, profileSetupSchema, registerSchema, type DeclaredForm } from '../validation/schemas'
-import type { VerificationDocument, VerificationStatus } from '../types'
+import { declaredSchema, loginSchema, newPasswordSchema, otpSchema, profileSetupSchema, profileSetupLiveSchema, registerSchema, type DeclaredForm } from '../validation/schemas'
+import type { PickedFile, VerificationDocument, VerificationStatus } from '../types'
 
 /* ===================================================== 01 — Splash ======== */
 
@@ -1321,13 +1322,25 @@ function DocumentsList({ allowReplace }: { allowReplace: boolean }) {
 
 /* ============================================== 06 — Profile setup ======== */
 
+/** Live: a value the doctor sees but changes only through verification (the server ignores edits to it here). */
+export function ReadOnlyField({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <Field label={label} hint={hint}>
+      <Div className="h-[50px] flex-row items-center rounded-ctl bg-ink-50 px-4">
+        <P className="flex-1 truncate text-body text-ink-700">{value || '—'}</P>
+      </Div>
+    </Field>
+  )
+}
+
 export function ProfileSetupScreen() {
   const nav = useNav()
   const profile = useDoctor((st) => st.profile)
   const saveProfile = useDoctor((st) => st.saveProfile)
   const hasSession = useSession((st) => Boolean(st.token))
   const [photo, setPhoto] = React.useState(profile.photo)
-  const form = useZodForm(profileSetupSchema, {
+  const [photoFile, setPhotoFile] = React.useState<PickedFile | null>(null)
+  const form = useZodForm(LIVE ? profileSetupLiveSchema : profileSetupSchema, {
     name: profile.name,
     qualification: profile.qualification,
     specialization: profile.specialization,
@@ -1341,8 +1354,10 @@ export function ProfileSetupScreen() {
 
   const changePhoto = async () => {
     const res = await pickDocument()
-    if (res.status === 'picked') setPhoto(res.file.uri)
-    else if (res.status === 'denied') showToast('Photo access is off', 'critical', 'Allow access in Settings to change your photo.')
+    if (res.status === 'picked') {
+      setPhoto(res.file.uri)
+      setPhotoFile(res.file)
+    } else if (res.status === 'denied') showToast('Photo access is off', 'critical', 'Allow access in Settings to change your photo.')
     else if (res.status === 'error') showToast('Could not open the photo', 'critical', res.message)
   }
 
@@ -1351,6 +1366,8 @@ export function ProfileSetupScreen() {
 
   const submit = form.handleSubmit(async (v) => {
     try {
+      // Live: a new photo is uploaded for patients to see; name, qualification and specialty change only through verification.
+      if (LIVE && photoFile) await savePhotoLive(photoFile)
       await saveProfile({ ...v, experience: parseInt(v.experience, 10), photo })
     } catch (e) {
       showToast('Couldn’t save your profile', 'critical', e instanceof Error ? e.message : undefined)
@@ -1378,14 +1395,25 @@ export function ProfileSetupScreen() {
         </Div>
 
         <Div className="mt-7 gap-4">
-          <FormInput control={form.control} name="name" label="Full name" required />
+          {LIVE ? (
+            <>
+              <ReadOnlyField label="Full name" value={profile.name} />
+              <ReadOnlyField label="Qualification" value={profile.qualification} />
+              <ReadOnlyField label="Specialization" value={profile.specialization} hint="These come from your verified registration. To change them, contact support." />
+              <FormSelect control={form.control} name="experience" label="Experience" required options={EXPERIENCE_OPTIONS} />
+            </>
+          ) : (
+            <>
+              <FormInput control={form.control} name="name" label="Full name" required />
 
-          <QualificationPicker control={form.control} name="qualification" />
+              <QualificationPicker control={form.control} name="qualification" />
 
-          <Div className=" grid-cols-2 gap-3">
-            <FormSelect control={form.control} name="specialization" label="Specialization" required options={SPECIALIZATIONS} />
-            <FormSelect control={form.control} name="experience" label="Experience" required options={EXPERIENCE_OPTIONS} />
-          </Div>
+              <Div className=" grid-cols-2 gap-3">
+                <FormSelect control={form.control} name="specialization" label="Specialization" required options={SPECIALIZATIONS} />
+                <FormSelect control={form.control} name="experience" label="Experience" required options={EXPERIENCE_OPTIONS} />
+              </Div>
+            </>
+          )}
 
           <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={SUB_SPECIALIZATIONS} />
 
@@ -1496,7 +1524,8 @@ export function ProfessionalProfileScreen() {
 
           <Card elevation="tile">
             <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Experience</P>
-            {experienceHistory.map((e, i) => (
+            {/* Live: the server keeps years of practice and the hospital, not a work history (never the demo one). */}
+            {(LIVE ? (doctor.experience || doctor.hospital ? [{ role: doctor.experience ? `${doctor.experience} year${doctor.experience === 1 ? '' : 's'} of practice` : 'Practising doctor', org: doctor.hospital || doctor.clinic, years: '' }] : []) : experienceHistory).map((e, i) => (
               <Div key={e.role}>
                 {i > 0 && <Divider className="my-3" />}
                 <Div className="flex-row gap-3">

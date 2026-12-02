@@ -33,4 +33,6 @@ export function showInAppPush(push: Omit<InAppPush, 'id'>) {
   if (timer) clearTimeout(timer);
   useInAppPush.setState({ current: { ...push, id: nextId++ } });
   timer = setTimeout(() => useInAppPush.getState().dismiss(), push.urgent ? 9000 : 6000);
+  // Never keeps a test process (Node) alive; phones have no unref.
+  (timer as unknown as { unref?: () => void }).unref?.();
 }

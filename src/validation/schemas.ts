@@ -61,6 +61,8 @@ export const profileSetupSchema = z.object({
   about: z.string().max(600, 'Keep this under 600 characters'),
 });
 export type ProfileSetupForm = z.infer<typeof profileSetupSchema>;
+/** Live: name, qualification and specialty are read-only here (they change only through verification), so not required. */
+export const profileSetupLiveSchema = profileSetupSchema.extend({ name: z.string(), qualification: z.string(), specialization: z.string() });
 
 export const professionalInfoSchema = z.object({
   specialization: required('Select your specialization'),
@@ -68,6 +70,8 @@ export const professionalInfoSchema = z.object({
   experience: required('Select your experience'),
   languages: z.array(z.string()).min(1, 'Select at least one language'),
 });
+/** Live: the specialty is read-only here (changed only through verification). */
+export const professionalInfoLiveSchema = professionalInfoSchema.extend({ specialization: z.string() });
 export type ProfessionalInfoForm = z.infer<typeof professionalInfoSchema>;
 
 export const qualificationSchema = z.object({
@@ -102,14 +106,15 @@ export const bloodPressure = z.string().refine((v) => {
   return sys >= 60 && sys <= 260 && dia >= 30 && dia <= 160 && sys > dia;
 }, 'Use systolic/diastolic, e.g. 120/80');
 
-const vital = (min: number, max: number, message: string) =>
-  z.string().refine((v) => !v.trim() || inRange(v, min, max), message);
+/** In range and in the server's format (`pattern`, as consultations.dto.ts): whole numbers, or weight to one decimal. */
+const vital = (min: number, max: number, pattern: RegExp, message: string) =>
+  z.string().refine((v) => !v.trim() || (pattern.test(v.trim()) && inRange(v, min, max)), message);
 
 export const vitalsSchema = z.object({
   bp: bloodPressure,
-  pulse: vital(30, 220, 'Pulse must be 30–220'),
-  weight: vital(1, 300, 'Weight must be 1–300 kg'),
-  spo2: vital(50, 100, 'SpO₂ must be 50–100'),
+  pulse: vital(30, 220, /^\d{2,3}$/, 'Pulse must be 30–220'),
+  weight: vital(1, 300, /^\d{1,3}(\.\d)?$/, 'Weight must be 1–300 kg, to one decimal'),
+  spo2: vital(50, 100, /^\d{2,3}$/, 'SpO₂ must be 50–100'),
 });
 
 /** Saving a draft only insists that whatever was typed is well formed. */

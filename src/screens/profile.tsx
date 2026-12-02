@@ -59,10 +59,13 @@ import { useSettings } from '../store/settings'
 import { useSupport } from '../store/support'
 import { useVerification } from '../store/verification'
 import { showToast } from '../store/toast'
-import { services } from '../services'
+import { services, ServiceError } from '../services'
+import { attachToTicket } from '../services/live/support'
+import { ReadOnlyField } from './auth'
+import { listDevices, signOutDevice, type SignedInDevice } from '../services/live/sessions'
 import type { DoctorNotification, Mode, NotificationCategory, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
 import {
-  bankSchema, clinicSchema, digits, feesSchema, netEarning, panSchema, passwordSchema, professionalInfoSchema, qualificationSchema,
+  bankSchema, clinicSchema, digits, feesSchema, netEarning, panSchema, passwordSchema, professionalInfoSchema, professionalInfoLiveSchema, qualificationSchema,
   ticketSchema, type BankForm, type FeesForm,
 } from '../validation/schemas'
 
@@ -269,7 +272,7 @@ export function ProfessionalInfoScreen() {
   const qualifications = useDoctor((st) => st.qualifications)
   const saveProfile = useDoctor((st) => st.saveProfile)
   const saveQualifications = useDoctor((st) => st.saveQualifications)
-  const form = useZodForm(professionalInfoSchema, {
+  const form = useZodForm(LIVE ? professionalInfoLiveSchema : professionalInfoSchema, {
     specialization: doctor.specialization,
     subSpecialization: doctor.subSpecialization,
     experience: experienceLabel(doctor.experience),
@@ -277,6 +280,23 @@ export function ProfessionalInfoScreen() {
   })
   const { field: languages, fieldState: languagesState } = useController({ control: form.control, name: 'languages' })
   const [qualEditor, setQualEditor] = React.useState<{ index?: number } | null>(null)
+  // Live: the server locks qualifications while the application is under review and after approval.
+  const qualsEditable = useVerification((st) => !LIVE || st.canSubmit)
+  const [savingQuals, setSavingQuals] = React.useState(false)
+  // Waits for the server and says why if it refused; the sheet stays open to fix and retry.
+  const commitQualifications = async (next: Qualification[]) => {
+    setSavingQuals(true)
+    try {
+      await saveQualifications(next)
+    } catch (e) {
+      showToast('Couldn’t save your qualifications', 'critical', e instanceof Error ? e.message : undefined)
+      return
+    } finally {
+      setSavingQuals(false)
+    }
+    setQualEditor(null)
+    showToast('Qualifications saved')
+  }
 
   const toggleLanguage = (l: string) =>
     languages.onChange(languages.value.includes(l) ? languages.value.filter((x: string) => x !== l) : [...languages.value, l])
@@ -320,7 +340,12 @@ export function ProfessionalInfoScreen() {
         <Card elevation="tile">
           <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Specialization</P>
           <Div className="gap-3">
-            <FormSelect control={form.control} name="specialization" label="Primary specialization" options={SPECIALIZATIONS} />
+            {/* Live: the specialty is part of the verified registration (the server ignores it here). */}
+            {LIVE ? (
+              <ReadOnlyField label="Primary specialization" value={doctor.specialization} hint="From your verified registration. Contact support to change it." />
+            ) : (
+              <FormSelect control={form.control} name="specialization" label="Primary specialization" options={SPECIALIZATIONS} />
+            )}
             <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={SUB_SPECIALIZATIONS} />
             <FormSelect control={form.control} name="experience" label="Years of experience" options={EXPERIENCE_OPTIONS} />
           </Div>
@@ -329,10 +354,12 @@ export function ProfessionalInfoScreen() {
         <Card elevation="tile">
           <Div className="mb-3 flex-row items-center justify-between">
             <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Qualifications</P>
-            <Btn onPress={() => setQualEditor({})} className="tap flex-row items-center gap-1 text-body-sm font-semibold text-brand-600">
-              <Plus className="h-[14px] w-[14px]" strokeWidth={2.6} />
-              Add
-            </Btn>
+            {qualsEditable && (
+              <Btn onPress={() => setQualEditor({})} className="tap flex-row items-center gap-1 text-body-sm font-semibold text-brand-600">
+                <Plus className="h-[14px] w-[14px]" strokeWidth={2.6} />
+                Add
+              </Btn>
+            )}
           </Div>
           {qualifications.map((q, i) => (
             <Div key={`${q.degree}-${i}`}>
@@ -344,12 +371,17 @@ export function ProfessionalInfoScreen() {
                   <P className="mt-0.5 truncate text-body-sm text-ink-500">{q.org}</P>
                   <P className="mt-1 text-caption tabular-nums text-ink-400">{q.years}</P>
                 </Div>
-                <IconButton size={30} label="Edit" onClick={() => setQualEditor({ index: i })}>
-                  <Pencil className="h-[13px] w-[13px] text-ink-400" strokeWidth={2.3} />
-                </IconButton>
+                {qualsEditable && (
+                  <IconButton size={30} label="Edit" onClick={() => setQualEditor({ index: i })}>
+                    <Pencil className="h-[13px] w-[13px] text-ink-400" strokeWidth={2.3} />
+                  </IconButton>
+                )}
               </Div>
             </Div>
           ))}
+          {!qualsEditable && (
+            <P className="mt-3 text-caption leading-[17px] text-ink-400">Qualifications are locked while your application is reviewed and after it’s approved. Contact support to change them.</P>
+          )}
         </Card>
 
         <Card elevation="tile">
@@ -384,15 +416,12 @@ export function ProfessionalInfoScreen() {
           onDelete={
             qualEditor.index === undefined || qualifications.length <= 1
               ? undefined
-              : () => {
-                  saveQualifications(qualifications.filter((_, i) => i !== qualEditor.index))
-                  setQualEditor(null)
-                }
+              : () => void commitQualifications(qualifications.filter((_, i) => i !== qualEditor.index))
           }
+          saving={savingQuals}
           onSave={(q) => {
             const next = qualEditor.index === undefined ? [...qualifications, q] : qualifications.map((x, i) => (i === qualEditor.index ? q : x))
-            saveQualifications(next)
-            setQualEditor(null)
+            void commitQualifications(next)
           }}
           onClose={() => setQualEditor(null)}
         />
@@ -406,11 +435,13 @@ function QualificationSheet({
   onSave,
   onDelete,
   onClose,
+  saving,
 }: {
   initial?: Qualification
   onSave: (q: Qualification) => void
   onDelete?: () => void
   onClose: () => void
+  saving?: boolean
 }) {
   const form = useZodForm(qualificationSchema, initial ?? { degree: '', org: '', years: '' })
   return (
@@ -425,7 +456,7 @@ function QualificationSheet({
               Remove
             </Button>
           )}
-          <Button className="flex-1" onClick={form.handleSubmit(onSave)}>
+          <Button className="flex-1" loading={saving} onClick={form.handleSubmit(onSave)}>
             Save
           </Button>
         </Div>
@@ -609,7 +640,12 @@ export function ClinicScreen() {
   const week = useAvailability((st) => st.week)
   const timings = groupTimings(week)
   const save = form.handleSubmit(async (v) => {
-    await saveProfile(v)
+    try {
+      await saveProfile(v)
+    } catch (e) {
+      showToast('Couldn’t save your clinic details', 'critical', e instanceof Error ? e.message : undefined)
+      return
+    }
     showToast('Clinic details saved')
     nav.back()
   })
@@ -829,7 +865,7 @@ export function BankScreen() {
 /* ==================================================== 40 — Settings ===== */
 
 const LEGAL_TEXT: Record<string, string> = {
-  'Practitioner agreement': 'Sets out the terms under which you consult through KDC+, including fees, the 12% platform fee and your clinical responsibilities.',
+  'Practitioner agreement': 'Sets out the terms under which you consult through KDC+, including fees, the {fee}% platform fee and your clinical responsibilities.',
   'Privacy policy': 'Explains how patient and practitioner data is collected, used and protected on KDC+.',
   'Telemedicine guidelines': 'Telemedicine Practice Guidelines issued by the Ministry of Health and Family Welfare, 2020.',
 }
@@ -843,6 +879,42 @@ const ACCESS_LOG = [
   { who: 'Sunita Rao', when: 'Yesterday, 6:05 PM', what: 'Diagnostic report' },
 ]
 
+/** Live: the account's signed-in devices, loaded when the sheet opens; others can be signed out. */
+function useLiveDevices(open: boolean) {
+  const [list, setList] = React.useState<SignedInDevice[]>([])
+  const [state, setState] = React.useState<'idle' | 'loading' | 'error'>('idle')
+  const [busy, setBusy] = React.useState<number | null>(null)
+  React.useEffect(() => {
+    if (!LIVE || !open) return
+    let alive = true
+    setState('loading')
+    listDevices().then(
+      (rows) => {
+        if (!alive) return
+        setList(rows)
+        setState('idle')
+      },
+      () => alive && setState('error'),
+    )
+    return () => {
+      alive = false
+    }
+  }, [open])
+  const signOut = async (id: number) => {
+    setBusy(id)
+    try {
+      await signOutDevice(id)
+      setList((l) => l.filter((d) => d.id !== id))
+      showToast('Signed out of that device')
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Couldn’t sign out that device', 'critical')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { list, state, busy, signOut }
+}
+
 type SettingsPanel = null | 'password' | 'devices' | 'log' | 'language' | 'deactivate' | { legal: string } | 'logout'
 
 export function SettingsScreen() {
@@ -851,6 +923,9 @@ export function SettingsScreen() {
   const resetSelection = useSelection((st) => st.reset)
   const [panel, setPanel] = React.useState<SettingsPanel>(null)
   const [deactivating, setDeactivating] = React.useState(false)
+  // The doctor's own platform fee (a commission rule can differ from the default).
+  const feePct = useEarnings((st) => st.commissionPct)
+  const devices = useLiveDevices(panel === 'devices')
 
   const signOut = () => {
     logout()
@@ -859,7 +934,13 @@ export function SettingsScreen() {
   }
   const deactivate = async () => {
     setDeactivating(true)
-    await services.auth.deactivate()
+    try {
+      await services.auth.deactivate()
+    } catch (e) {
+      setDeactivating(false)
+      showToast(e instanceof Error ? e.message : 'Couldn’t deactivate your account', 'critical')
+      return
+    }
     setDeactivating(false)
     setPanel(null)
     signOut()
@@ -892,8 +973,9 @@ export function SettingsScreen() {
               icon={<Fingerprint className="h-[16px] w-[16px]" strokeWidth={2.1} />}
             />
             <ListRow icon={<KeyRound className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Change password" onClick={() => setPanel('password')} />
-            <ListRow icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Signed-in devices" subtitle="2 active" onClick={() => setPanel('devices')} />
-            <ListRow icon={<FileText className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Patient data access log" subtitle="Last 90 days" last onClick={() => setPanel('log')} />
+            <ListRow icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Signed-in devices" subtitle={LIVE ? 'Where you’re signed in' : '2 active'} last={LIVE} onClick={() => setPanel('devices')} />
+            {/* Live: no doctor-side access log on the server yet, so no demo one either. */}
+            {!LIVE && <ListRow icon={<FileText className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Patient data access log" subtitle="Last 90 days" last onClick={() => setPanel('log')} />}
           </Group>
         </Div>
 
@@ -937,11 +1019,31 @@ export function SettingsScreen() {
       {panel === 'password' && <ChangePasswordSheet onClose={() => setPanel(null)} />}
 
       <ModalSheet visible={panel === 'devices'} title="Signed-in devices" onClose={() => setPanel(null)}>
-        <Div className="gap-2 pb-2">
-          {SIGNED_IN_DEVICES.map((d) => (
-            <KeyValue key={d.name} label={d.name} value={d.detail} />
-          ))}
-        </Div>
+        {LIVE ? (
+          <Div className="gap-2 pb-2">
+            {devices.state === 'loading' && <P className="text-body text-ink-500">Loading…</P>}
+            {devices.state === 'error' && <P className="text-body text-critical-600">Couldn’t load your devices. Close and try again.</P>}
+            {devices.list.map((d) => (
+              <Div key={d.id} className="flex-row items-center gap-3 py-1.5">
+                <Div className="min-w-0 flex-1">
+                  <P className="truncate text-body font-semibold text-ink-900">{d.name}</P>
+                  <P className="text-caption text-ink-500">{d.detail}</P>
+                </Div>
+                {!d.current && (
+                  <Button variant="text" size="sm" block={false} loading={devices.busy === d.id} onClick={() => devices.signOut(d.id)}>
+                    Sign out
+                  </Button>
+                )}
+              </Div>
+            ))}
+          </Div>
+        ) : (
+          <Div className="gap-2 pb-2">
+            {SIGNED_IN_DEVICES.map((d) => (
+              <KeyValue key={d.name} label={d.name} value={d.detail} />
+            ))}
+          </Div>
+        )}
       </ModalSheet>
 
       <ModalSheet visible={panel === 'log'} title="Patient data access log" subtitle="Last 90 days" onClose={() => setPanel(null)}>
@@ -958,7 +1060,7 @@ export function SettingsScreen() {
         title={panel !== null && typeof panel === 'object' ? panel.legal : ''}
         onClose={() => setPanel(null)}
       >
-        <P className="pb-2 text-body leading-[22px] text-ink-600">{panel !== null && typeof panel === 'object' ? LEGAL_TEXT[panel.legal] : ''}</P>
+        <P className="pb-2 text-body leading-[22px] text-ink-600">{panel !== null && typeof panel === 'object' ? LEGAL_TEXT[panel.legal].replace('{fee}', String(feePct)) : ''}</P>
       </ModalSheet>
 
       <ModalSheet
@@ -1002,7 +1104,15 @@ export function SettingsScreen() {
 function ChangePasswordSheet({ onClose }: { onClose: () => void }) {
   const form = useZodForm(passwordSchema, { current: '', next: '', confirm: '' })
   const submit = form.handleSubmit(async (v) => {
-    await services.auth.changePassword(v.current, v.next)
+    try {
+      await services.auth.changePassword(v.current, v.next)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Couldn’t change your password'
+      // A wrong current password (or a new one the server refuses) shows on that field.
+      const field = e instanceof ServiceError && e.field === 'newPassword' ? 'next' : 'current'
+      form.setError(field, { message })
+      return
+    }
     showToast('Password changed')
     onClose()
   })
@@ -1060,7 +1170,7 @@ function SettingToggle({
 /* ================================================= 41 — Doctor support == */
 
 const FAQS = [
-  { q: 'When are consultation fees settled?', a: 'Fees clear 48 hours after the consultation and settle every Wednesday, after the 12% platform fee and TDS.' },
+  { q: 'When are consultation fees settled?', a: 'Fees clear 48 hours after the consultation and settle every Wednesday, after the {fee}% platform fee and TDS.' },
   { q: 'A patient did not join — am I still paid?', a: 'Yes. Mark the appointment as a no-show after 10 minutes; the patient\'s fee is released to your next settlement per your agreement.' },
   { q: 'How do I change my registered council details?', a: 'Council details are locked after verification. Contact verification support with your updated certificate.' },
   { q: 'Can I consult outside my listed availability?', a: 'Yes, by adding a session on the Edit schedule screen. Patients only see open slots within your sessions.' },
@@ -1076,6 +1186,7 @@ export function SupportScreen() {
   const [query, setQuery] = React.useState('')
   const [creating, setCreating] = React.useState<null | { subject: string }>(null)
   const [faq, setFaq] = React.useState<(typeof FAQS)[number] | null>(null)
+  const feePct = useEarnings((st) => st.commissionPct)
   const needle = query.trim().toLowerCase()
   const topics = supportTopics.filter((t) => !needle || t.title.toLowerCase().includes(needle) || t.body.toLowerCase().includes(needle))
   const faqs = FAQS.filter((f) => !needle || f.q.toLowerCase().includes(needle) || f.a.toLowerCase().includes(needle))
@@ -1180,7 +1291,7 @@ export function SupportScreen() {
       {creating && <CreateTicketSheet subject={creating.subject} onClose={() => setCreating(null)} onCreated={openTicket} />}
 
       <ModalSheet visible={faq !== null} title={faq?.q ?? ''} onClose={() => setFaq(null)}>
-        <P className="pb-2 text-body leading-[22px] text-ink-600">{faq?.a}</P>
+        <P className="pb-2 text-body leading-[22px] text-ink-600">{faq?.a.replace('{fee}', String(feePct))}</P>
       </ModalSheet>
     </Screen>
   )
@@ -1190,7 +1301,13 @@ function CreateTicketSheet({ subject, onClose, onCreated }: { subject: string; o
   const create = useSupport((st) => st.create)
   const form = useZodForm(ticketSchema, { subject, description: '' })
   const submit = form.handleSubmit(async (v) => {
-    const id = await create(v.subject, v.description)
+    let id: string
+    try {
+      id = await create(v.subject, v.description)
+    } catch (e) {
+      showToast('Couldn’t create the ticket', 'critical', e instanceof Error ? e.message : undefined)
+      return
+    }
     onClose()
     onCreated(id)
   })
@@ -1220,7 +1337,8 @@ export function TicketScreen() {
   const tickets = useSupport((st) => st.tickets)
   const ticketId = useSelection((st) => st.ticketId)
   const reply = useSupport((st) => st.reply)
-  const t = tickets.find((x) => x.id === ticketId) ?? tickets[0] ?? NO_TICKET
+  // Live: only the ticket that was opened, never another one.
+  const t = tickets.find((x) => x.id === ticketId) ?? (LIVE ? undefined : tickets[0]) ?? NO_TICKET
   const [draft, setDraft] = React.useState('')
   const [sending, setSending] = React.useState(false)
 
@@ -1231,13 +1349,26 @@ export function TicketScreen() {
     try {
       await reply(t.id, text)
       setDraft('')
+    } catch (e) {
+      showToast('Couldn’t send your message', 'critical', e instanceof Error ? e.message : undefined)
     } finally {
       setSending(false)
     }
   }
   const attach = async () => {
     const res = await pickDocument()
-    if (res.status === 'picked') await reply(t.id, `Attached ${res.file.name}`)
+    if (res.status === 'picked') {
+      setSending(true)
+      try {
+        // Live: the file itself goes to support, not just its name.
+        if (LIVE) await attachToTicket(t.id, res.file)
+        else await reply(t.id, `Attached ${res.file.name}`)
+      } catch (e) {
+        showToast('Couldn’t attach the file', 'critical', e instanceof Error ? e.message : undefined)
+      } finally {
+        setSending(false)
+      }
+    }
     else if (res.status === 'denied') showToast('Photo access is off', 'critical', 'Allow access in Settings to attach a file.')
     else if (res.status === 'error') showToast('Could not open the photo', 'critical', res.message)
   }
@@ -1283,7 +1414,8 @@ export function TicketScreen() {
           })}
         </Div>
 
-        {t.status === 'in-progress' && (
+        {/* Demo only: the blueprint's resolution note (live tickets show the real replies above). */}
+        {!LIVE && t.status === 'in-progress' && (
           <Div className="mt-5 flex-row items-center gap-2.5 rounded-tile bg-vital-50 p-3.5">
             <Check className="h-[16px] w-[16px] shrink-0 text-vital-600" strokeWidth={2.6} />
             <P className="min-w-0 flex-1 text-body-sm leading-[18px] text-vital-700">

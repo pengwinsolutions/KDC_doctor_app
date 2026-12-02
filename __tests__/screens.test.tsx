@@ -94,6 +94,10 @@ describe('every screen renders from the default store', () => {
     await act(async () => {
       renderer = ReactTestRenderer.create(<Component />);
     });
+    // Let effects that finish a moment later (mock latency, a first clock tick) settle inside act.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
     expect(renderer.toJSON()).toBeTruthy();
     expect(id).toBeTruthy();
     await act(async () => renderer.unmount());
@@ -171,7 +175,9 @@ describe('registration', () => {
     expect(await backPress()).toBe(true);
     expect(mockBack).toHaveBeenCalledTimes(1);
     spy.mockRestore();
-    useVerification.setState(before, true);
+    act(() => {
+      useVerification.setState(before, true);
+    });
   });
 });
 
@@ -378,7 +384,9 @@ describe('hanging up a call', () => {
     expect(mockNavigate).toHaveBeenCalledWith('dr-workspace', { replace: true });
     expect(useConsultation.getState().active?.endedAt).toBeUndefined();
 
-    useAppointments.getState().patch(DEFAULT_APPT_ID, { status: 'in-progress' });
+    await act(async () => {
+      await useAppointments.getState().patch(DEFAULT_APPT_ID, { status: 'in-progress' });
+    });
     const workspace = makeHarness(<Call.WorkspaceScreen />);
     expect(workspace.text()).toContain('The call is still open');
     await workspace.press('Rejoin call');

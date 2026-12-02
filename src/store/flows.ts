@@ -44,10 +44,15 @@ export function explainDutyLocked() {
   showToast('You can go on duty once you’re verified', 'info', 'Finish your registration and submit it for review. Patients can book you after our medical team approves it.');
 }
 
-export function setOnDuty(on: boolean) {
-  if (on && isDutyLocked(useVerification.getState().status)) return explainDutyLocked();
+/** Resolves true once the change is saved (false: refused, and the reason was shown). */
+export async function setOnDuty(on: boolean): Promise<boolean> {
+  if (on && isDutyLocked(useVerification.getState().status)) {
+    explainDutyLocked();
+    return false;
+  }
   if (LIVE) return liveSchedule.setOnDuty(on);
   useAppointments.getState().setOnDuty(on).catch(() => undefined);
+  return true;
 }
 
 /** A patient request has to be accepted before it behaves like a booked visit. */
@@ -76,19 +81,23 @@ export function startConsultation(apptId: string): Promise<string | null> {
   return Promise.resolve(beginConsultation(apptId));
 }
 
-export function markNoShow(apptId: string) {
+/** Resolves true once recorded (live: the server can refuse, e.g. too early, and its reason is shown). */
+export async function markNoShow(apptId: string): Promise<boolean> {
   if (LIVE) return liveSchedule.markNoShow(apptId);
   const a = apptOf(apptId);
-  if (!a) return;
+  if (!a) return false;
   useAppointments.getState().setStatus(apptId, 'no-show', 'Patient did not join').catch(() => undefined);
   useConsultation.getState().clearActive();
+  return true;
 }
 
-export function cancelAppointment(apptId: string) {
-  if (LIVE) return liveSchedule.cancelAppointment(apptId);
+/** Resolves true once cancelled (live: the patient is refunded and told the reason). */
+export async function cancelAppointment(apptId: string, reason?: string): Promise<boolean> {
+  if (LIVE) return liveSchedule.cancelAppointment(apptId, reason);
   const a = apptOf(apptId);
-  if (!a) return;
-  useAppointments.getState().setStatus(apptId, 'cancelled', 'Cancelled by you').catch(() => undefined);
+  if (!a) return false;
+  useAppointments.getState().setStatus(apptId, 'cancelled', reason || 'Cancelled by you').catch(() => undefined);
+  return true;
 }
 
 /** Clinic visit: the patient is at the clinic. */
@@ -160,6 +169,20 @@ export function openPrescriptionForPatient(patientId: string) {
   useSelection.getState().select({ patientId, rxKey: key, viewRxId: null });
   usePrescriptions.getState().ensureDraft(key, { patientId });
   return key;
+}
+
+/**
+ * "New prescription" from a patient, a report or a reminder. Live: a prescription is written inside
+ * the patient's consultation (the server refuses to issue one without), so without one in progress
+ * this explains that instead of opening a draft that could never be sent. True: the draft is open.
+ */
+export function startPrescriptionFor(patientId: string): boolean {
+  if (LIVE && !liveRecords.hasConsultationFor(patientId)) {
+    showToast('Prescriptions are written during a consultation', 'info', 'Start this patient’s consultation, then write the prescription from it.');
+    return false;
+  }
+  openPrescriptionForPatient(patientId);
+  return true;
 }
 
 /** Makes sure a prescription draft exists for the consultation being written. */

@@ -253,6 +253,13 @@ export function AppointmentDetailScreen() {
   const [confirmCancel, setConfirmCancel] = React.useState(false)
   const [rescheduling, setRescheduling] = React.useState(false)
   const closed = a.status === 'completed' || a.status === 'cancelled' || a.status === 'no-show'
+  // What the server accepts (it refuses the rest): cancel before the consultation starts; reschedule a
+  // confirmed booking (not a request); a no-show once it's booked.
+  const canCancel = !closed && a.status !== 'in-progress'
+  const canReschedule = !closed && a.status !== 'in-progress' && !a.requested
+  const canNoShow = !closed && !a.requested
+  const [cancelReason, setCancelReason] = React.useState<string>(CANCEL_REASONS[0])
+  const [cancelling, setCancelling] = React.useState(false)
 
   const primary =
     a.mode === 'video'
@@ -274,10 +281,13 @@ export function AppointmentDetailScreen() {
     useSelection.getState().select({ apptId: a.id })
     nav.navigate(screen)
   }
-  const doCancel = () => {
-    cancelAppointment(a.id)
+  // The confirmation only once the server cancelled it (it says why if not).
+  const doCancel = async () => {
+    setCancelling(true)
+    const ok = await cancelAppointment(a.id, cancelReason)
+    setCancelling(false)
     setConfirmCancel(false)
-    nav.navigate('dr-st-cancelled')
+    if (ok) nav.navigate('dr-st-cancelled')
   }
 
   return (
@@ -327,13 +337,17 @@ export function AppointmentDetailScreen() {
           <Divider className="my-2.5" />
           <Div className="flex-row items-center justify-between">
             <Span className="text-body text-ink-500">Appointment ID</Span>
-            <Btn
-              onPress={() => showToast('Press and hold the ID to copy it', 'info')}
-              className="tap flex-row items-center gap-1.5 text-body font-semibold tabular-nums text-ink-900"
-            >
-              {a.id}
-              <Copy className="h-[13px] w-[13px] text-ink-400" strokeWidth={2.2} />
-            </Btn>
+            {LIVE ? (
+              <Span className="text-body font-semibold tabular-nums text-ink-900">{a.id}</Span>
+            ) : (
+              <Btn
+                onPress={() => showToast('Press and hold the ID to copy it', 'info')}
+                className="tap flex-row items-center gap-1.5 text-body font-semibold tabular-nums text-ink-900"
+              >
+                {a.id}
+                <Copy className="h-[13px] w-[13px] text-ink-400" strokeWidth={2.2} />
+              </Btn>
+            )}
           </Div>
         </Card>
 
@@ -349,6 +363,19 @@ export function AppointmentDetailScreen() {
             ))}
             {p.conditions.length === 0 && <P className="text-body text-ink-400">None recorded</P>}
           </Div>
+          {/* Live: what the patient takes now (from their medical profile), for safe prescribing. */}
+          {LIVE && (
+            <>
+              <Divider className="my-3" />
+              <P className="mb-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Current medicines</P>
+              <Div className="flex-row flex-wrap gap-1.5">
+                {(p.medications ?? []).map((m) => (
+                  <MetaChip key={m}>{m}</MetaChip>
+                ))}
+                {!p.medications?.length && <P className="text-body text-ink-400">None recorded</P>}
+              </Div>
+            </>
+          )}
         </Card>
 
         {/* Clinical shortcuts */}
@@ -372,8 +399,8 @@ export function AppointmentDetailScreen() {
         <Banner
           tone="brand"
           icon={<Icon className="h-[16px] w-[16px]" strokeWidth={2.2} />}
-          title="Patient joins 5 minutes before"
-          body="You will be notified the moment they enter the waiting room."
+          title={LIVE ? (a.mode === 'clinic' ? 'In-person visit' : 'Join from the waiting room') : 'Patient joins 5 minutes before'}
+          body={LIVE ? (a.mode === 'clinic' ? 'Mark the patient as arrived when they reach the clinic.' : 'The waiting room opens 10 minutes before the start time. You’ll see there when the patient joins.') : 'You will be notified the moment they enter the waiting room.'}
         />
 
         {/* Secondary actions */}
@@ -382,7 +409,7 @@ export function AppointmentDetailScreen() {
             variant="tertiary"
             size="md"
             className="!px-2"
-            disabled={closed}
+            disabled={LIVE ? !canReschedule : closed}
             onClick={() => setRescheduling(true)}
             icon={<CalendarClock className="h-[15px] w-[15px]" strokeWidth={2.2} />}
           >
@@ -392,7 +419,7 @@ export function AppointmentDetailScreen() {
             variant="tertiary"
             size="md"
             className="!px-2"
-            disabled={closed}
+            disabled={LIVE ? !canNoShow : closed}
             onClick={() => nav.navigate('dr-st-noshow')}
             icon={<UserX className="h-[15px] w-[15px]" strokeWidth={2.2} />}
           >
@@ -402,7 +429,7 @@ export function AppointmentDetailScreen() {
             variant="tertiary"
             size="md"
             className="!px-2 !text-critical-600"
-            disabled={closed}
+            disabled={LIVE ? !canCancel : closed}
             onClick={() => setConfirmCancel(true)}
             icon={<XCircle className="h-[15px] w-[15px]" strokeWidth={2.2} />}
           >
@@ -435,19 +462,30 @@ export function AppointmentDetailScreen() {
             <Button variant="tertiary" className="flex-1" onClick={() => setConfirmCancel(false)}>
               Keep
             </Button>
-            <Button variant="danger" className="flex-1" onClick={doCancel}>
+            <Button variant="danger" className="flex-1" loading={cancelling} onClick={doCancel}>
               Cancel appointment
             </Button>
           </Div>
         }
       >
-        <P className="pb-2 text-body leading-[22px] text-ink-600">The patient will be notified and refunded in full.</P>
+        <P className="pb-2 text-body leading-[22px] text-ink-600">The patient will be notified, with your reason, and refunded in full.</P>
+        <P className="mt-2 text-caption font-semibold text-ink-500">Reason</P>
+        <Div className="mt-2 flex-row flex-wrap gap-2 pb-2">
+          {CANCEL_REASONS.map((r) => (
+            <FilterChip key={r} active={cancelReason === r} onClick={() => setCancelReason(r)}>
+              {r}
+            </FilterChip>
+          ))}
+        </Div>
       </ModalSheet>
 
       {rescheduling && <RescheduleSheet appt={a} onClose={() => setRescheduling(false)} />}
     </Screen>
   )
 }
+
+/** Why the doctor cancels: sent to the patient with the cancellation notice. */
+export const CANCEL_REASONS = ['Emergency at the hospital', 'Unwell', 'Personal emergency', 'Clinic closed', 'Patient asked to cancel'] as const
 
 function RescheduleSheet({ appt, onClose }: { appt: Appointment; onClose: () => void }) {
   const options = React.useMemo(() => dateOptions(30), [])
@@ -658,6 +696,7 @@ export function InPersonScreen() {
   // From the appointment itself (the server moves it to "waiting"), so it survives a reload.
   const arrived = a.status === 'waiting' || a.status === 'in-progress' || a.status === 'completed'
   const [marking, setMarking] = React.useState(false)
+  const [starting, setStarting] = React.useState(false)
   const p = useRecords((st) => st.patientById(a.patientId))
   const doctor = useDoctor((st) => st.profile)
 
@@ -769,7 +808,18 @@ export function InPersonScreen() {
           >
             {arrived ? 'Arrived' : marking ? 'Marking…' : 'Mark arrived'}
           </Button>
-          <Button className="flex-[1.4]" onClick={() => nav.navigate(beginConsultation(a.id))}>
+          <Button
+            className="flex-[1.4]"
+            loading={starting}
+            onClick={async () => {
+              // Live: the workspace opens only once the server started the visit (it says why if not).
+              if (!LIVE) return nav.navigate(beginConsultation(a.id))
+              setStarting(true)
+              const screen = await startConsultation(a.id)
+              setStarting(false)
+              if (screen) nav.navigate(screen)
+            }}
+          >
             Start Consultation
           </Button>
         </Div>
