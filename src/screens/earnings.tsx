@@ -57,7 +57,7 @@ export function EarningsScreen() {
   const modeTotal = earnings.byMode.video + earnings.byMode.audio + earnings.byMode.clinic
 
   return (
-    <Screen background="bg-canvas" padTop={false} padBottom={false}>
+    <Screen background="bg-canvas" padTop={false} padBottom={false} statusBackdrop="bg-ink-900">
       <Div className=" h-full overflow-y-auto pb-[112px]">
         {/* Headline figure on ink — money is reported, not celebrated */}
         <Div className="bg-ink-900 px-5 pb-6" style={{ paddingTop: DEVICE.safeTop + 10 }}>
@@ -108,8 +108,7 @@ export function EarningsScreen() {
                 ]}
                 value={period}
                 onChange={setPeriod}
-                fit
-                className="!p-0.5"
+                className="w-[200px] !p-0.5"
               />
             </Div>
             <BarChart

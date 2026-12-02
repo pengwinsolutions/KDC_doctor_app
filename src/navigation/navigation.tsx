@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { Platform, Settings } from 'react-native';
 import { CommonActions, StackActions, useNavigation, useRoute } from '@react-navigation/native';
+import { useSession } from '../store/session';
 
 /** Bottom-navigation destinations. */
 export type TabId = 'home' | 'doctors' | 'appointments' | 'orders' | 'profile' | 'patients' | 'earnings';
@@ -44,6 +45,13 @@ export function resetAction(id: string, params?: object) {
   });
 }
 
+/**
+ * Sign-in, sign-up and loading: the dashboard isn't open to them yet, so back never jumps there.
+ * (The registration steps are not among them: the doctor is signed in, and back from the first
+ * step opened straight after sign-in goes to Home, where the registration is finished.)
+ */
+const BEFORE_HOME = new Set(['dr-splash', 'dr-welcome', 'dr-login', 'dr-register', 'dr-otp', 'dr-profile-setup', 'dr-st-loading']);
+
 /** The blueprint's navigation contract, running on React Navigation. */
 export function useNav(): NavState {
   const navigation = useNavigation<any>();
@@ -63,7 +71,10 @@ export function useNav(): NavState {
 
   const back = useCallback(() => {
     if (navigation.canGoBack()) navigation.goBack();
-  }, [navigation]);
+    // Nothing underneath (opened by a reset or a link): a signed-in doctor lands on the dashboard.
+    else if (!routes.tabRoots.has(route.name) && !BEFORE_HOME.has(route.name) && useSession.getState().token)
+      navigation.dispatch(resetAction('dr-home'));
+  }, [navigation, route.name]);
 
   const resetTo = useCallback<NavState['resetTo']>((id) => navigation.dispatch(resetAction(id)), [navigation]);
 

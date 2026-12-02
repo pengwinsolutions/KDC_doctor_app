@@ -1,5 +1,7 @@
 import { Btn, Div, P, Span } from '../components/primitives/index'
 import React from 'react'
+import { useLiveRefresh } from '../hooks/useLiveRefresh'
+import { refreshHome } from '../services/live/refresh'
 import {
   Bell,
   CalendarDays,
@@ -7,11 +9,14 @@ import {
   CalendarClock,
   Play,
   ArrowRight,
+  Droplet,
+  AlertTriangle,
+  Clock,
+  ChevronRight,
 } from '../components/primitives/icons'
-import { Screen, DEVICE } from '../components/ui/Screen'
+import { Screen, DEVICE, isTablet } from '../components/ui/Screen'
 import { Logo } from '../components/ui/Logo'
 import { Card, SectionHeader } from '../components/ui/Display'
-import { HScroll } from '../components/ui/Nav'
 import {
   DoctorAvatar,
   DoctorNav,
@@ -26,11 +31,14 @@ import {
 import { todaySchedule } from '../mock-data/mock'
 import { DEFAULT_APPT_ID } from '../mock-data/seed'
 import { useNav } from '../navigation/navigation'
+import { RegistrationChecklist } from '../components/doctor/RegistrationChecklist'
+import { BankNudge } from '../components/doctor/BankNudge'
 import { useAppointments } from '../store/appointments'
 import { useAvailability } from '../store/availability'
 import { LIVE } from '../services/config'
 import { useDoctor } from '../store/doctor'
-import { acceptRequest, openPrescriptionForPatient, roomFor, selectAppointment, selectPatient, setOnDuty } from '../store/flows'
+import { acceptRequest, explainDutyLocked, openPrescriptionForPatient, roomFor, selectAppointment, selectPatient, setOnDuty } from '../store/flows'
+import { useDutyLocked } from '../store/verification'
 import { useNotifications } from '../store/notifications'
 import { countAwaiting, useRecords } from '../store/records'
 import { nextUpcoming, summarize, todaysAppointments } from '../store/selectors'
@@ -49,18 +57,24 @@ export function DoctorHomeScreen() {
   const doctor = useDoctor((s) => s.profile)
   const appointments = useAppointments((s) => s.appointments)
   const onDuty = useAppointments((s) => s.onDuty)
+  const dutyLocked = useDutyLocked()
   const pendingActions = useAppointments((s) => s.pendingActions)
   const reports = useRecords((s) => s.reports)
   const patients = useRecords((s) => s.patients)
   const patientById = useRecords((s) => s.patientById)
   const hasUnread = useNotifications((s) => s.unreadCount() > 0)
+  // Live: the waiting room and the day's list stay current while home is open.
+  const { refreshControl } = useLiveRefresh(refreshHome)
 
   const summary = summarize(appointments)
   const today = todaysAppointments(appointments)
   const waiting = today.filter((a) => a.status === 'waiting')
+  // A consultation already started (the call may have dropped, or the app was closed): back into it first.
+  const inProgress = today.filter((a) => a.status === 'in-progress')
   const next = nextUpcoming(appointments)
   const nextPatient = next ? patientById(next.patientId) : undefined
   const recent = patients.slice(0, 6)
+  const tablet = isTablet()
   const breakFrom = useAvailability((s) => s.breakFrom)
   const scheduleRows = LIVE
     ? liveScheduleRows(today, breakFrom)
@@ -80,19 +94,21 @@ export function DoctorHomeScreen() {
   )
 
   const toggleDuty = () => {
+    if (dutyLocked) return explainDutyLocked()
     setOnDuty(!onDuty)
     if (onDuty) nav.navigate('dr-st-off-duty')
   }
   const join = (a: Appointment) => {
     selectAppointment(a.id)
-    nav.navigate(roomFor(a))
+    // Call already ended: what's left is the wrap-up (notes, prescription, complete).
+    nav.navigate(a.awaitingNotes ? 'dr-workspace' : roomFor(a))
   }
   const openAppointment = (id: string) => {
     selectAppointment(id)
     nav.navigate('dr-appointment-detail')
   }
   const startConsult = () => {
-    const target = waiting.find((a) => !a.requested) ?? next
+    const target = inProgress.find((a) => !a.awaitingNotes) ?? waiting.find((a) => !a.requested) ?? next
     if (target) join(target)
     else nav.navigate('dr-waiting-room')
   }
@@ -103,7 +119,7 @@ export function DoctorHomeScreen() {
   }
 
   return (
-    <Screen background="bg-canvas" padTop={false} padBottom={false}>
+    <Screen background="bg-canvas" padTop={false} padBottom={false} statusBackdrop="bg-ink-900" refreshControl={refreshControl}>
       <Div className=" h-full overflow-y-auto pb-[112px]">
         {/* ------------------------------------------------- Command header */}
         <Div className="bg-ink-900 px-5 pb-5" style={{ paddingTop: DEVICE.safeTop + 8 }}>
@@ -115,7 +131,7 @@ export function DoctorHomeScreen() {
               <P className="text-caption text-white/50">{greeting()}</P>
               <P className="truncate text-title-sm text-white">{doctor.shortName}</P>
             </Div>
-            <DutyPill on={onDuty} onClick={toggleDuty} />
+            <DutyPill on={onDuty} locked={dutyLocked} onClick={toggleDuty} />
             <Btn
               onPress={() => nav.navigate('dr-notifications')}
               className="tap relative flex-col h-[38px] w-[38px] items-center justify-center rounded-full bg-white/10 ring-1 ring-inset  ring-white/15"
@@ -146,6 +162,47 @@ export function DoctorHomeScreen() {
             </Div>
           </Div>
         </Div>
+
+        {/* Not verified yet: the rest of the registration is finished from here. */}
+        <RegistrationChecklist />
+        {/* Verified but no (working) bank account: earnings can't be paid out yet. */}
+        <BankNudge />
+
+        {/* --------------------------------------------- In progress now --- */}
+        {inProgress.map((a) => {
+          const p = patientById(a.patientId)
+          const { Icon } = MODE[a.mode]
+          return (
+            <Div key={a.id} className="px-5 pt-4">
+              <Div className="overflow-hidden rounded-tile bg-white shadow-card ring-[1.5px] ring-inset ring-vital-300">
+                <Div className="flex-row items-center gap-2 bg-vital-50 px-4 py-2">
+                  <Span className="relative flex-row h-[7px] w-[7px]">
+                    <Span className="absolute inline-flex flex-row h-full w-full animate-ping rounded-full bg-vital-600 opacity-60" />
+                    <Span className="relative inline-flex flex-row h-[7px] w-[7px] rounded-full bg-vital-600" />
+                  </Span>
+                  <P className="text-[11px] font-bold uppercase tracking-[.08em] text-vital-700">{a.awaitingNotes ? 'Call ended · notes pending' : 'Consultation in progress'}</P>
+                </Div>
+                <Div className="flex-row items-center gap-3 px-4 py-3">
+                  <PatientAvatar patient={p} size={40} />
+                  <Div className="min-w-0 flex-1">
+                    <P className="truncate text-title-sm text-ink-900">{p.name}</P>
+                    <P className="truncate text-caption text-ink-500">
+                      {a.time} · {MODE[a.mode].full} · {a.id}
+                    </P>
+                  </Div>
+                  <Btn
+                    onPress={() => join(a)}
+                    accessibilityLabel={a.awaitingNotes ? `Finish the consultation with ${p.name}` : `Rejoin the call with ${p.name}`}
+                    className="tap flex-row h-[38px] shrink-0 items-center gap-1.5 rounded-chip bg-vital-600 px-4 text-body-sm font-bold text-white shadow-cta"
+                  >
+                    {a.awaitingNotes ? null : <Icon className="h-[15px] w-[15px]" strokeWidth={2.4} />}
+                    {a.awaitingNotes ? 'Finish consultation' : 'Rejoin call'}
+                  </Btn>
+                </Div>
+              </Div>
+            </Div>
+          )
+        })}
 
         {/* ------------------------------------------------ Waiting now ---- */}
         {waiting.length > 0 && (
@@ -252,72 +309,97 @@ export function DoctorHomeScreen() {
         </Div>
 
         {/* --------------------------------------------- Today's schedule -- */}
+        {/* Only real appointments: a day with none gets one calm line, never an empty white card. */}
         <Div className="pt-6">
           <SectionHeader
             title="Today's schedule"
-            subtitle={`${scheduleRows.length - breaks} appointments${breaks ? ` · ${breaks} break` : ''}`}
+            subtitle={scheduleRows.length - breaks > 0 ? `${scheduleRows.length - breaks} ${scheduleRows.length - breaks === 1 ? 'appointment' : 'appointments'}${breaks ? ` · ${breaks} break` : ''}` : undefined}
             action="Calendar"
             onAction={() => nav.navigate('dr-calendar')}
             className="pb-3"
           />
           <Div className="px-5">
-            <Card elevation="tile" className="!px-3 !py-4">
-              {scheduleRows.map(({ row, appt }, i) => (
-                <ScheduleRow
-                  key={row.time}
-                  time={row.time}
-                  appt={appt}
-                  breakLabel={row.break}
-                  last={i === scheduleRows.length - 1}
-                  onClick={() => appt && openAppointment(appt.id)}
-                />
-              ))}
-            </Card>
+            {scheduleRows.length - breaks > 0 ? (
+              <Card elevation="tile" className="!px-3 !py-4">
+                {scheduleRows.map(({ row, appt }, i) => (
+                  <ScheduleRow
+                    key={appt ? `appt-${appt.id}` : `break-${row.time}-${i}`}
+                    time={row.time}
+                    appt={appt}
+                    breakLabel={row.break}
+                    last={i === scheduleRows.length - 1}
+                    onClick={() => appt && openAppointment(appt.id)}
+                  />
+                ))}
+              </Card>
+            ) : (
+              <Btn
+                onPress={() => nav.navigate('dr-availability')}
+                className="tap flex-row items-center gap-3.5 rounded-card border border-dashed border-ink-200 px-4 py-3.5"
+                accessibilityLabel="No appointments today. Open availability"
+              >
+                <Span className="flex-col h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[12px] bg-brand-50">
+                  <Clock className="h-[18px] w-[18px] text-brand-600" strokeWidth={2.2} />
+                </Span>
+                <Div className="min-w-0 flex-1 items-start">
+                  <P className="text-left text-body font-semibold text-ink-900">A clear day</P>
+                  <P className="text-left text-caption text-ink-500">{dutyLocked ? 'Patients can book you once your account is verified.' : onDuty ? 'No appointments booked for today yet.' : 'You’re off duty. Go on duty to take bookings.'}</P>
+                </Div>
+                <ChevronRight className="h-[17px] w-[17px] shrink-0 text-ink-300" strokeWidth={2.4} />
+              </Btn>
+            )}
           </Div>
         </Div>
 
         {/* --------------------------------------------- Pending actions --- */}
-        <Div className="pt-5">
-          <SectionHeader title="Pending actions" subtitle={`${actions.length} ${actions.length === 1 ? 'item needs' : 'items need'} you`} className="pb-2.5" />
-          <Div className="px-5">
-            {actions.length === 0 ? (
-              <P className="text-body-sm text-ink-400">Nothing needs you right now.</P>
-            ) : <Card elevation="tile" padded={false} className="overflow-hidden">
-              {actions.map((a, i) => (
-                <PendingActionRow key={a.id} item={a} last={i === actions.length - 1} onClick={() => openAction(a)} />
-              ))}
-            </Card>}
+        {actions.length > 0 && (
+          <Div className="pt-6">
+            <SectionHeader title="Pending actions" subtitle={`${actions.length} ${actions.length === 1 ? 'item needs' : 'items need'} you`} className="pb-2.5" />
+            <Div className="px-5">
+              <Card elevation="tile" padded={false} className="overflow-hidden">
+                {actions.map((a, i) => (
+                  <PendingActionRow key={a.id} item={a} last={i === actions.length - 1} onClick={() => openAction(a)} />
+                ))}
+              </Card>
+            </Div>
           </Div>
-        </Div>
+        )}
 
         {/* ---------------------------------------------- Recent patients -- */}
-        <Div className="pt-6">
-          <SectionHeader
-            title="Recent patients"
-            action="All"
-            onAction={() => nav.navigate('dr-patients', { tab: 'patients' })}
-            className="pb-3"
-          />
-          <HScroll gap={10}>
-            {recent.map((p) => (
-              <Btn
-                key={p.id}
-                onPress={() => {
-                  selectPatient(p.id)
-                  nav.navigate('dr-patient-profile')
-                }}
-                className="tap  w-[108px] shrink-0 flex-col items-center rounded-tile bg-white p-3 text-center shadow-tile"
-              >
-                <PatientAvatar patient={p} size={44} />
-                <P className="mt-2 w-full truncate text-[12px] font-bold text-ink-900">{p.name.split(' ')[0]}</P>
-                <P className="mt-0.5 w-full truncate text-[10.5px] text-ink-400">
-                  {p.age} · {p.gender === 'Male' ? 'M' : 'F'}
-                </P>
-                <P className="mt-1.5 w-full truncate text-[10px] text-ink-400">{p.lastConsult}</P>
-              </Btn>
-            ))}
-          </HScroll>
-        </Div>
+        {/* The patient at a glance: who, age and sex, blood group, allergies, conditions, last and next visit. */}
+        {recent.length > 0 && (
+          <Div className="pt-6">
+            <SectionHeader
+              title="Recent patients"
+              subtitle={`${patients.length} under your care`}
+              action="All"
+              onAction={() => nav.navigate('dr-patients', { tab: 'patients' })}
+              className="pb-3"
+            />
+            {/* A vertical list: two columns on a tablet, one on a phone. */}
+            <Div className={`px-5 ${tablet ? 'flex-row flex-wrap gap-3' : 'gap-3'}`}>
+              {recent.map((p) => (
+                <Div key={p.id} style={tablet ? { width: '48.9%' } : undefined}>
+                  <RecentPatientCard
+                    patient={p}
+                    onOpen={() => {
+                      selectPatient(p.id)
+                      nav.navigate('dr-patient-profile')
+                    }}
+                  />
+                </Div>
+              ))}
+            </Div>
+            {patients.length > recent.length && (
+              <Div className="px-5 pt-3">
+                <Btn onPress={() => nav.navigate('dr-patients', { tab: 'patients' })} className="tap flex-row items-center justify-center gap-1.5 rounded-tile bg-white py-3 shadow-tile">
+                  <Span className="text-body-sm font-bold text-brand-600">View all {patients.length} patients</Span>
+                  <ArrowRight className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.4} />
+                </Btn>
+              </Div>
+            )}
+          </Div>
+        )}
 
         <Div className="flex-row items-center justify-center gap-2 px-5 pt-7">
           <Logo variant="wordmark" width={46} className="opacity-40" />
@@ -346,4 +428,62 @@ function startsIn(time: string): string {
   if (diff <= 0) return 'now'
   const h = Math.floor(diff / 60)
   return `in ${h ? `${h}h ` : ''}${diff % 60}m`
+}
+
+/** A recent patient, in full: identity, safety flags first (allergies), then history. */
+function RecentPatientCard({ patient: p, onOpen }: { patient: import('../types').Patient; onOpen: () => void }) {
+  const allergies = p.allergies.filter(Boolean)
+  const conditions = p.conditions.filter(Boolean)
+  const blood = p.blood && p.blood.trim() !== '—' && p.blood.trim() !== '-' ? p.blood : null
+  return (
+    <Btn onPress={onOpen} className="tap w-full overflow-hidden rounded-card bg-white shadow-tile" accessibilityLabel={`${p.name}, open record`}>
+      <Div className="flex-row items-start gap-3.5 p-4">
+        <PatientAvatar patient={p} size={50} />
+        <Div className="min-w-0 flex-1 items-start">
+          <Div className="w-full flex-row items-center gap-2">
+            <P className="min-w-0 flex-1 truncate text-left text-body-lg font-bold text-ink-900">{p.name}</P>
+            {p.followUpDue && (
+              <Span className="shrink-0 rounded-chip bg-caution-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.06em] text-caution-700">Follow-up due</Span>
+            )}
+          </Div>
+          <P className="text-left text-body-sm text-ink-500">
+            {p.age} yrs · {p.gender}
+            {p.city ? ` · ${p.city}` : ''}
+          </P>
+          <Div className="mt-2 flex-row flex-wrap gap-1.5">
+            {blood && (
+              <Span className="flex-row items-center gap-1 rounded-chip bg-critical-50 px-2 py-1">
+                <Droplet className="h-[11px] w-[11px] text-critical-600" strokeWidth={2.4} />
+                <Span className="text-[11px] font-bold text-critical-700">{blood}</Span>
+              </Span>
+            )}
+            {allergies.length ? (
+              <Span className="flex-row items-center gap-1 rounded-chip bg-caution-50 px-2 py-1">
+                <AlertTriangle className="h-[11px] w-[11px] text-caution-600" strokeWidth={2.4} />
+                <Span className="text-[11px] font-bold text-caution-700">Allergic: {allergies.join(', ')}</Span>
+              </Span>
+            ) : (
+              <Span className="rounded-chip bg-vital-50 px-2 py-1 text-[11px] font-semibold text-vital-700">No known allergies</Span>
+            )}
+            {conditions.map((c) => (
+              <Span key={c} className="rounded-chip bg-ink-50 px-2 py-1 text-[11px] font-semibold text-ink-600">{c}</Span>
+            ))}
+          </Div>
+        </Div>
+        <ChevronRight className="mt-1 h-[18px] w-[18px] shrink-0 text-ink-300" strokeWidth={2.4} />
+      </Div>
+      <Div className="flex-row border-t border-ink-100 bg-ink-50/60">
+        {[
+          { label: 'Last visit', value: p.lastConsult && p.lastConsult !== '—' ? p.lastConsult : 'No visits yet' },
+          { label: 'Next', value: p.nextAppointment || 'None booked' },
+          { label: 'Visits', value: `${p.consults} with you` },
+        ].map((x, k) => (
+          <Div key={x.label} className={`min-w-0 flex-1 items-start px-4 py-2.5 ${k ? 'border-l border-ink-100' : ''}`}>
+            <P className="text-[10px] font-bold uppercase tracking-[.08em] text-ink-400">{x.label}</P>
+            <P className="w-full truncate text-left text-caption font-semibold text-ink-800">{x.value}</P>
+          </Div>
+        ))}
+      </Div>
+    </Btn>
+  )
 }

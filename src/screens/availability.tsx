@@ -12,6 +12,7 @@ import {
   Siren,
   UserRound,
   MoreHorizontal,
+  Lock,
 } from '../components/primitives/icons'
 import { Screen } from '../components/ui/Screen'
 import { ScreenHeader } from '../components/ui/Nav'
@@ -27,13 +28,15 @@ import { useController } from 'react-hook-form'
 import { useAppointments } from '../store/appointments'
 import { useAvailability } from '../store/availability'
 import { useDoctor } from '../store/doctor'
-import { blockTime, setOnDuty } from '../store/flows'
+import { blockTime, explainDutyLocked, setOnDuty } from '../store/flows'
+import { useDutyLocked } from '../store/verification'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
 import { affectedByBlock, bookedThisWeek, liveSlotSummary, slotSummary, todaysAppointments } from '../store/selectors'
 import { showToast } from '../store/toast'
 import type { Mode, WorkingDay } from '../types'
 import { LIVE } from '../services/config'
+import { ServiceError } from '../services'
 import { addDays, dateOptions, daysBetween, keyOfLabel, longDate, shortDate, TIME_OPTIONS, TODAY_KEY, todayHeader } from '../utils/date'
 import { blockTimeSchema, scheduleSchema, type BlockTimeForm, type ScheduleForm } from '../validation/schemas'
 
@@ -48,6 +51,7 @@ export function AvailabilityScreen() {
   const removeBlock = useAvailability((st) => st.removeBlock)
   const [removing, setRemoving] = React.useState<(typeof blocked)[number] | null>(null)
   const onDuty = useAppointments((st) => st.onDuty)
+  const dutyLocked = useDutyLocked()
   const appointments = useAppointments((st) => st.appointments)
   // Live: today's own weekday (the week runs Mon–Sun); the demo is set on a Monday.
   const today = LIVE ? week[(new Date().getDay() + 6) % 7] : week[0]
@@ -70,9 +74,16 @@ export function AvailabilityScreen() {
             </Span>
             <Div className="min-w-0 flex-1">
               <P className="text-title-sm text-ink-900">Accepting appointments</P>
-              <P className="mt-0.5 text-body-sm text-ink-500">Patients can book your open slots</P>
+              <P className="mt-0.5 text-body-sm text-ink-500">{dutyLocked ? 'Opens once your account is verified' : 'Patients can book your open slots'}</P>
             </Div>
-            <Toggle on={onDuty} onClick={() => setOnDuty(!onDuty)} />
+            {dutyLocked ? (
+              <Btn onPress={explainDutyLocked} accessibilityLabel="Not verified yet" className="tap flex-row items-center gap-1.5 rounded-chip bg-caution-50 px-2.5 py-1.5">
+                <Lock className="h-[12px] w-[12px] text-caution-600" strokeWidth={2.6} />
+                <Span className="text-[11.5px] font-bold text-caution-700">Not verified</Span>
+              </Btn>
+            ) : (
+              <Toggle on={onDuty} onClick={() => setOnDuty(!onDuty)} />
+            )}
           </Div>
         </Card>
 
@@ -236,6 +247,9 @@ export function EditAvailabilityScreen() {
   const storeModes = useAvailability((st) => st.modesOffered)
   const saveSchedule = useAvailability((st) => st.saveSchedule)
   const fees = useDoctor((st) => st.profile.fees)
+  const modesEnabled = useDoctor((st) => st.profile.modesEnabled)
+  /* Live: the server books a type only when it is switched on with a fee (Consultation fees). */
+  const bookable = (m: Mode) => !LIVE || (modesEnabled[m] && fees[m] > 0)
   const appointments = useAppointments((st) => st.appointments)
   const [editing, setEditing] = React.useState(0)
 
@@ -263,9 +277,17 @@ export function EditAvailabilityScreen() {
     updateDay({ on: true, sessions: [...current.sessions, last ? { from: last.to, to: last.to } : { from: '09:00 AM', to: '01:00 PM' }] })
   }
   const removeSession = (i: number) => updateDay({ sessions: current.sessions.filter((_, j) => j !== i) })
-  const pressDay = (i: number) => {
-    if (i === editing) updateDay({ on: !current.on })
-    else setEditing(i)
+  /* Tapping a day only selects it for editing; whether it is a working day is its own switch. */
+  const pressDay = (i: number) => setEditing(i)
+  const setWorking = (on: boolean) => {
+    if (!on) return updateDay({ on: false })
+    // Switched on with no hours yet: start from another working day's hours (or a usual morning).
+    const template = week.find((d, i) => i !== editing && d.on && d.sessions.length)
+    updateDay({
+      on: true,
+      sessions: current.sessions.length ? current.sessions : template ? template.sessions : [{ from: '09:00 AM', to: '01:00 PM' }],
+      modes: current.modes.length ? current.modes : (template?.modes ?? current.modes),
+    })
   }
   const toggleMode = (m: Mode) => modes.onChange(modes.value.includes(m) ? modes.value.filter((x: Mode) => x !== m) : [...modes.value, m])
 
@@ -273,11 +295,51 @@ export function EditAvailabilityScreen() {
   const sessionError = (i: number) => dayErrors?.sessions?.[i]?.message as string | undefined
   const dayError = dayErrors?.sessions?.message as string | undefined
 
+  /* Points at a problem wherever it is: the day it belongs to is selected, and it is said out loud. */
+  const showProblem = (dayIndex: number | null, message: string) => {
+    if (dayIndex !== null && dayIndex >= 0) setEditing(dayIndex)
+    showToast('Couldn’t save the schedule', 'critical', message)
+  }
+  const onInvalid = (errors: any) => {
+    const dayIdx = Array.isArray(errors.days) ? errors.days.findIndex((d: any) => d) : -1
+    if (dayIdx >= 0) {
+      const d = errors.days[dayIdx]
+      const msg = d?.sessions?.message ?? (Array.isArray(d?.sessions) ? d.sessions.find((x: any) => x)?.message : undefined) ?? 'Check this day’s sessions'
+      return showProblem(dayIdx, `${week[dayIdx].day}: ${msg}`)
+    }
+    if (errors.breakTo) return showProblem(null, errors.breakTo.message)
+    if (errors.modesOffered) return showProblem(null, errors.modesOffered.message)
+    showProblem(null, 'Check the highlighted fields.')
+  }
+  const [saving, setSaving] = React.useState(false)
   const submit = form.handleSubmit(async (v) => {
-    await saveSchedule(v.days, v.duration, v.breakFrom, v.breakTo, v.modesOffered)
+    // Every working day takes the consultation types offered here that can actually be booked.
+    const offered = v.modesOffered.filter(bookable)
+    if (!offered.length) {
+      showToast('Set your consultation fees first', 'critical', 'Patients can book only the types you offer with a fee. Opening Consultation fees.')
+      nav.navigate('dr-fees')
+      return
+    }
+    const days = v.days.map((d) => (d.on ? { ...d, modes: offered } : d))
+    setSaving(true)
+    try {
+      await saveSchedule(days, v.duration, v.breakFrom, v.breakTo, offered)
+    } catch (e) {
+      // The server names the field, e.g. "days.2.sessions.0": select that day and say what is wrong.
+      const field = e instanceof ServiceError ? (e.field ?? '') : ''
+      const m = /^days\.(\d+)/.exec(field)
+      const sent = days.filter((d) => d.on && d.sessions.length)
+      const dayIndex = m ? week.findIndex((d) => d.short === sent[Number(m[1])]?.short) : null
+      showProblem(dayIndex, e instanceof Error ? e.message : 'Please try again.')
+      return
+    } finally {
+      setSaving(false)
+    }
     showToast('Schedule saved')
-    nav.navigate('dr-availability')
-  })
+    // Opened from the clinic screen: back there, where the new hours now show.
+    if (nav.from === 'dr-clinic') nav.back()
+    else nav.navigate('dr-availability')
+  }, onInvalid)
 
   const booked = bookedThisWeek(appointments)
 
@@ -289,30 +351,54 @@ export function EditAvailabilityScreen() {
         <Card elevation="tile">
           <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Working days</P>
           <Div className="flex-row gap-1.5">
-            {week.map((d, i) => (
-              <Btn
-                key={d.short}
-                onPress={() => pressDay(i)}
-                className={`tap h-[42px] flex-1 rounded-[11px] text-body-sm font-bold  ${
-                  d.on ? 'bg-brand-600 text-white shadow-cta' : 'bg-white text-ink-400 ring-1 ring-inset  ring-ink-200'
-                }`}
-              >
-                {d.short}
-              </Btn>
-            ))}
+            {week.map((d, i) => {
+              const selected = i === editing
+              const hasError = Boolean((daysState.error as any)?.[i])
+              return (
+                <Btn
+                  key={d.short}
+                  onPress={() => pressDay(i)}
+                  accessibilityLabel={`${d.day}${d.on ? ', working day' : ', day off'}${selected ? ', selected' : ''}`}
+                  className={`tap h-[50px] flex-1 flex-col items-center justify-center gap-1 rounded-[11px] ${
+                    selected
+                      ? d.on
+                        ? 'bg-brand-600 shadow-cta ring-2 ring-offset-2 ring-brand-600'
+                        : 'bg-brand-50 ring-2 ring-inset ring-brand-600'
+                      : d.on
+                        ? 'bg-brand-100'
+                        : 'bg-white ring-1 ring-inset ring-ink-200'
+                  }`}
+                >
+                  <Span className={`text-body-sm font-bold ${selected && d.on ? 'text-white' : d.on || selected ? 'text-brand-700' : 'text-ink-400'}`}>{d.short}</Span>
+                  {/* A dot marks a working day, so the whole week reads at a glance. */}
+                  <Span className={`h-[5px] w-[5px] rounded-full ${hasError ? 'bg-critical-500' : d.on ? (selected ? 'bg-white' : 'bg-brand-600') : 'bg-transparent'}`} />
+                </Btn>
+              )
+            })}
           </Div>
+          <P className="mt-2 text-caption text-ink-400">Tap a day to set its hours. A dot marks a working day.</P>
         </Card>
 
         <Card elevation="tile">
           <Div className="mb-3 flex-row items-center justify-between">
-            <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">{current.day} — sessions</P>
-            <Btn onPress={addSession} className="tap flex-row items-center gap-1 text-body-sm font-semibold text-brand-600">
-              <Plus className="h-[14px] w-[14px]" strokeWidth={2.6} />
-              Add session
-            </Btn>
+            <Div className="min-w-0 flex-1">
+              <P className="text-title-sm text-ink-900">{current.day}</P>
+              <P className="text-caption text-ink-500">{current.on ? 'Working day' : 'Day off: patients can’t book'}</P>
+            </Div>
+            {/* key: the switch starts from this day's state when another day is picked. */}
+            <Toggle key={current.short} on={current.on} onClick={() => setWorking(!current.on)} />
           </Div>
+          {current.on && (
+            <Div className="mb-3 flex-row items-center justify-between">
+              <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Sessions</P>
+              <Btn onPress={addSession} className="tap flex-row items-center gap-1 text-body-sm font-semibold text-brand-600">
+                <Plus className="h-[14px] w-[14px]" strokeWidth={2.6} />
+                Add session
+              </Btn>
+            </Div>
+          )}
 
-          {current.sessions.map((session, i) => (
+          {current.on && current.sessions.map((session, i) => (
             <Div key={i} className={i > 0 ? 'mt-2.5' : ''}>
               <Div className="flex-row items-center gap-2.5">
                 <Div className="min-w-0 flex-1">
@@ -331,7 +417,7 @@ export function EditAvailabilityScreen() {
               <FieldError message={sessionError(i)} />
             </Div>
           ))}
-          {current.sessions.length === 0 && <P className="text-body text-ink-400">{current.on ? 'No sessions yet.' : 'Not a working day.'}</P>}
+          {current.on && current.sessions.length === 0 && <P className="text-body text-ink-400">No sessions yet. Add one to open this day for bookings.</P>}
           <FieldError message={dayError} />
 
           <Divider className="my-3.5" />
@@ -377,9 +463,19 @@ export function EditAvailabilityScreen() {
                   <Icon className="h-[16px] w-[16px] shrink-0 text-ink-600" strokeWidth={2.2} />
                   <Div className="min-w-0 flex-1">
                     <P className="truncate text-body-lg font-semibold text-ink-900">{full}</P>
-                    <P className="text-caption text-ink-400">{rupee(fees[m])} per consultation</P>
+                    {bookable(m) ? (
+                      <P className="text-caption text-ink-400">{rupee(fees[m])} per consultation</P>
+                    ) : (
+                      <P className="text-caption text-caution-700">No fee set yet: patients can’t book it</P>
+                    )}
                   </Div>
-                  <Toggle on={modes.value.includes(m)} onClick={() => toggleMode(m)} />
+                  {bookable(m) ? (
+                    <Toggle on={modes.value.includes(m)} onClick={() => toggleMode(m)} />
+                  ) : (
+                    <Btn onPress={() => nav.navigate('dr-fees')} className="tap rounded-chip bg-white px-3 py-1.5 ring-1 ring-inset ring-ink-200" accessibilityLabel={`Set a fee for ${full}`}>
+                      <Span className="text-caption font-bold text-brand-600">Set fee</Span>
+                    </Btn>
+                  )}
                 </Div>
               )
             })}
@@ -396,7 +492,7 @@ export function EditAvailabilityScreen() {
       </Div>
 
       <StickyBar>
-        <Button onClick={submit} loading={form.formState.isSubmitting}>Save schedule</Button>
+        <Button onClick={submit} loading={saving || form.formState.isSubmitting} disabled={saving}>Save schedule</Button>
       </StickyBar>
     </Screen>
   )

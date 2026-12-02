@@ -6,10 +6,34 @@ export function localTodayKey(d = new Date()): string {
 }
 
 /**
- * "Today". Live: the real date when the app started (the loading screen refreshes the
- * data each launch). Demo: the prototype's fixed day, which the seed data hangs off.
+ * "Today". Live: the clinic's date, as the server reports it with each schedule load
+ * (`setTodayKey`), else the phone's date; refreshed when the app returns to the foreground
+ * (`refreshTodayKey`), so a phone left open overnight moves on to the new day.
+ * Demo: the prototype's fixed day, which the seed data hangs off.
+ *
+ * A live binding: importers always read the current value.
  */
-export const TODAY_KEY = LIVE ? localTodayKey() : '2026-10-05';
+export let TODAY_KEY = LIVE ? localTodayKey() : '2026-10-05';
+/** The clinic's date and the phone's date when it was given: the clinic's day stays put until the phone's day moves on. */
+let clinicDay: { key: string; phoneKey: string } | null = null;
+
+/** Live: the server's (clinic time zone) date for today. Ignored in the demo or when malformed. */
+export function setTodayKey(key: string | null | undefined) {
+  if (!LIVE || !key || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+  clinicDay = { key, phoneKey: localTodayKey() };
+  TODAY_KEY = key;
+}
+
+/** Live: called on foreground. Keeps the clinic's date while the phone's day is unchanged, else moves to the phone's new day until the next server load. */
+export function refreshTodayKey(now = new Date()) {
+  if (!LIVE) return;
+  const phone = localTodayKey(now);
+  if (clinicDay && clinicDay.phoneKey === phone) TODAY_KEY = clinicDay.key;
+  else {
+    clinicDay = null;
+    TODAY_KEY = phone;
+  }
+}
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

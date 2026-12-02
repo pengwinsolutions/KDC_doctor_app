@@ -20,7 +20,7 @@ export interface NotificationSubject {
   event?: string | null;
 }
 
-export type NotificationTarget = Pick<DoctorNotification, 'action' | 'screen' | 'apptId'>;
+export type NotificationTarget = Pick<DoctorNotification, 'action' | 'screen' | 'apptId' | 'reportId'>;
 
 /**
  * Where a notification leads in the app, from what it's about. One table for the inbox and for
@@ -33,11 +33,12 @@ export function notificationTarget({ type, code, event }: NotificationSubject): 
       return appt ? { action: 'Join now', screen: 'dr-waiting-room', apptId: appt } : {};
     case 'consultation':
       if (!appt) return {};
-      return event === 'doctor.patient_waiting' ? { action: 'Join now', screen: 'dr-waiting-room', apptId: appt } : { screen: 'dr-appointment-detail', apptId: appt };
+      return event === 'doctor.patient_waiting' || event === 'doctor.patient_still_waiting' ? { action: 'Join now', screen: 'dr-waiting-room', apptId: appt } : { screen: 'dr-appointment-detail', apptId: appt };
     case 'appointment':
       return appt ? { screen: 'dr-appointment-detail', apptId: appt } : {};
     case 'lab_report':
-      return { action: 'Review', screen: 'dr-reports' };
+      // The report itself when the push names it; else the list.
+      return code ? { action: 'Review', screen: 'dr-report-detail', reportId: code } : { action: 'Review', screen: 'dr-reports' };
     case 'payout':
       return { screen: 'dr-payout' };
     case 'bank_account':

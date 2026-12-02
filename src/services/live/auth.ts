@@ -13,6 +13,11 @@ export const liveAuthService: AuthService = {
     await request('POST', 'auth/doctor/login', { mobile, password }, { auth: false });
     pending = { mobile, password };
   },
+  async register({ name, mobile, email, password }) {
+    await request('POST', 'auth/doctor/register', { name, mobile, password, ...(email ? { email } : {}) }, { auth: false });
+    // "Resend" signs in with the new password (the account exists now).
+    pending = { mobile, password };
+  },
   async sendRecoveryOtp(mobile) {
     await request('POST', 'auth/password/forgot', { accountType: 'doctor', mobile }, { auth: false });
     pending = { mobile, password: null };

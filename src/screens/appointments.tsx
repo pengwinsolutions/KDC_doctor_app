@@ -1,5 +1,7 @@
 import { Btn, Div, P, Span, SvgBox, SvgG, SvgPath, SvgRect } from '../components/primitives/index'
 import React from 'react'
+import { useLiveRefresh } from '../hooks/useLiveRefresh'
+import { refreshAppointments } from '../services/live/refresh'
 import {
   Building2,
   CalendarClock,
@@ -30,7 +32,7 @@ import { useAppointments } from '../store/appointments'
 import { useDoctor } from '../store/doctor'
 import { useAvailability } from '../store/availability'
 import { useCurrentAppointment } from '../store/context'
-import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation } from '../store/flows'
+import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation, startConsultation } from '../store/flows'
 import { useEarnings } from '../store/earnings'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -48,12 +50,16 @@ export function AppointmentListScreen() {
   const [tab, setTab] = React.useState<ApptTab>('today')
   const [filters, setFilters] = React.useState<ApptFilters>(NO_FILTERS)
   const [filterOpen, setFilterOpen] = React.useState(false)
+  // Live: polled while this list is open, and pull-to-refresh.
+  const { refreshControl } = useLiveRefresh(refreshAppointments)
   const list = appointmentsForTab(appointments, tab, filters)
-  const waiting = list.filter((a) => a.status === 'waiting' || a.status === 'in-progress')
+  const waiting = list.filter((a) => (a.status === 'waiting' || a.status === 'in-progress') && !a.awaitingNotes)
+  // Calls already ended, still to wrap up: not with the patients waiting now.
+  const notesPending = list.filter((a) => a.awaitingNotes)
   const booked = list.filter((a) => a.status === 'upcoming')
   // Live: today's appointments whose start has passed are due now, not "later today".
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes()
-  const due = LIVE ? booked.filter((a) => a.dateKey === TODAY_KEY && minutesOf(a.time) <= nowMin) : []
+  const due = LIVE ? booked.filter((a) => a.dateKey < TODAY_KEY || (a.dateKey === TODAY_KEY && minutesOf(a.time) <= nowMin)) : []
   const upcoming = booked.filter((a) => !due.includes(a))
   const completed = list.filter((a) => a.status === 'completed')
   const cancelled = list.filter((a) => a.status === 'cancelled' || a.status === 'no-show')
@@ -68,7 +74,7 @@ export function AppointmentListScreen() {
       return
     }
     selectAppointment(a.id)
-    nav.navigate(roomFor(a))
+    nav.navigate(a.awaitingNotes ? 'dr-workspace' : roomFor(a))
   }
   const card = (a: Appointment, dense = false) => (
     <ApptCard key={a.id} appt={a} dense={dense} onClick={() => open(a)} onAction={() => act(a)} />
@@ -76,7 +82,7 @@ export function AppointmentListScreen() {
   const byDate = (items: Appointment[]) => Array.from(new Set(items.map((a) => a.date))).map((date) => ({ date, items: items.filter((a) => a.date === date) }))
 
   return (
-    <Screen background="bg-canvas" padBottom={false}>
+    <Screen background="bg-canvas" padBottom={false} refreshControl={refreshControl}>
       <Div
         className="sticky z-30 bg-white"
         style={{ marginTop: -DEVICE.safeTop, paddingTop: DEVICE.safeTop, top: -DEVICE.safeTop }}
@@ -127,6 +133,12 @@ export function AppointmentListScreen() {
               <Div>
                 <GroupLabel label="Waiting now" count={waiting.length} tone="caution" />
                 <Div className="gap-2.5">{waiting.map((a) => card(a))}</Div>
+              </Div>
+            )}
+            {notesPending.length > 0 && (
+              <Div>
+                <GroupLabel label="Notes pending" count={notesPending.length} tone="caution" />
+                <Div className="gap-2.5">{notesPending.map((a) => card(a, true))}</Div>
               </Div>
             )}
             {due.length > 0 && (
@@ -251,7 +263,10 @@ export function AppointmentDetailScreen() {
 
   const startPrimary = () => {
     selectAppointment(a.id)
-    if (a.mode === 'audio') nav.navigate(beginConsultation(a.id))
+    // The call already ended: what's left is the wrap-up.
+    if (a.awaitingNotes) return nav.navigate('dr-workspace')
+    // Audio starts from here: only once the server started it (not a cancelled one, or before the room opens).
+    if (a.mode === 'audio') void startConsultation(a.id).then((screen) => screen && nav.navigate(screen))
     else nav.navigate(primary.screen)
   }
   const openPatient = (screen: string) => {
@@ -398,8 +413,8 @@ export function AppointmentDetailScreen() {
 
       {!closed ? (
         <StickyBar>
-          <Button onClick={startPrimary} icon={<Icon className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
-            {primary.label}
+          <Button onClick={startPrimary} icon={a.awaitingNotes ? undefined : <Icon className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
+            {a.awaitingNotes ? 'Finish consultation' : primary.label}
           </Button>
         </StickyBar>
       ) : (
@@ -706,7 +721,7 @@ export function InPersonScreen() {
           </Div>
           <Div className="p-4">
             <P className="text-title-sm text-ink-900">{doctor.clinic}</P>
-            <P className="mt-1 text-body-sm leading-[18px] text-ink-500">{doctor.address}</P>
+            <P className="mt-1 text-body-sm leading-[18px] text-ink-500">{doctor.addressLine ?? doctor.address}</P>
             <P className="mt-2 flex-row items-center gap-1.5 text-caption text-ink-400">
               <MapPin className="h-[12px] w-[12px]" strokeWidth={2.2} /> {a.clinicRoom}
             </P>

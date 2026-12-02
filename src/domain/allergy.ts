@@ -41,8 +41,8 @@ const hasTerm = (haystack: string, term: string) =>
   new RegExp(`(^|[^a-z])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`).test(haystack);
 
 /** Everything a medicine is known to contain, as searchable lower-case text. */
-function contentsOf(med: { name: string; strength: string; salts?: string[] }): string {
-  return norm(`${med.name} ${med.strength} ${(med.salts ?? []).join(' ')}`);
+function contentsOf(med: { name: string; strength: string; salts?: string[]; generic?: string }): string {
+  return norm(`${med.name} ${med.strength} ${(med.salts ?? []).join(' ')} ${med.generic ?? ''}`);
 }
 
 /**
@@ -51,7 +51,7 @@ function contentsOf(med: { name: string; strength: string; salts?: string[] }): 
  * never be silently ignored.
  */
 export function checkAllergies(
-  med: { name: string; strength: string; salts?: string[] },
+  med: { name: string; strength: string; salts?: string[]; generic?: string },
   allergies: string[],
 ): AllergyConflict[] {
   const contents = contentsOf(med);

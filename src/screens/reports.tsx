@@ -16,7 +16,8 @@ import { REPORT_DEFAULT_ID } from '../mock-data/seed'
 import { openPrescriptionForPatient } from '../store/flows'
 import { useRecords } from '../store/records'
 import { LIVE } from '../services/config'
-import { loadReport } from '../services/live/sync-records'
+import { loadReport, reportFilePath } from '../services/live/sync-records'
+import { openFile } from '../store/fileViewer'
 import { LoadingState, StateBlock } from '../components/ui/Feedback'
 import { useSelection } from '../store/selection'
 import { showToast } from '../store/toast'
@@ -26,7 +27,12 @@ const FLAG = {
   normal: { label: 'Normal', tone: 'success' as const, bar: 'bg-vital-600', width: '48%' },
   borderline: { label: 'Borderline', tone: 'caution' as const, bar: 'bg-caution-600', width: '72%' },
   high: { label: 'High', tone: 'critical' as const, bar: 'bg-critical-600', width: '92%' },
+  low: { label: 'Low', tone: 'critical' as const, bar: 'bg-critical-600', width: '16%' },
+  critical: { label: 'Critical', tone: 'critical' as const, bar: 'bg-critical-700', width: '100%' },
+  unknown: { label: 'Not flagged', tone: 'neutral' as const, bar: 'bg-ink-300', width: '0%' },
 }
+/** Out of the reference range (critical counted on its own as well). */
+const OUT_OF_RANGE = new Set(['high', 'low', 'critical'])
 
 /* ========================================= 29 — Diagnostic report detail = */
 
@@ -64,7 +70,8 @@ function ReportDetailBody() {
   const status = useRecords((st) => st.reports.find((x) => x.id === reportId))
   const p = useRecords((st) => st.patientById(r.patientId))
   const markReviewed = useRecords((st) => st.markReportReviewed)
-  const high = r.results.filter((x) => x.flag === 'high').length
+  const high = r.results.filter((x) => OUT_OF_RANGE.has(x.flag)).length
+  const critical = r.results.filter((x) => x.flag === 'critical')
   const borderline = r.results.filter((x) => x.flag === 'borderline').length
   const reviewed = status?.status === 'reviewed'
   const form = useZodForm(reportNoteSchema, { note: status?.note ?? '' })
@@ -75,7 +82,15 @@ function ReportDetailBody() {
     openPrescriptionForPatient(p.id)
     nav.navigate('dr-rx-create')
   })
-  const save = () => showToast('Report saved to your files')
+  // Live: the lab's own file (primary first), downloaded behind the doctor's sign-in.
+  const viewFile = () => {
+    if (!LIVE) return showToast('Opening lab PDF', 'info')
+    const file = r.files?.[0]
+    if (!file) return showToast('The lab hasn’t attached a file to this report', 'info')
+    void openFile(reportFilePath(r.id, file.id), r.name)
+  }
+  // Live: nothing is saved behind the doctor's back; the viewer offers it to the phone (iOS).
+  const save = () => (LIVE ? viewFile() : showToast('Report saved to your files'))
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
@@ -124,6 +139,19 @@ function ReportDetailBody() {
           </Div>
         </Card>
 
+        {/* Critical values come before everything else */}
+        {critical.length > 0 && (
+          <Div className="flex-row items-start gap-3 rounded-tile bg-critical-600 p-4">
+            <AlertTriangle className="mt-[1px] h-[17px] w-[17px] shrink-0 text-white" strokeWidth={2.4} />
+            <Div className="min-w-0">
+              <P className="text-body-sm font-bold text-white">
+                {critical.length === 1 ? '1 critical value' : `${critical.length} critical values`}
+              </P>
+              <P className="mt-0.5 text-body-sm leading-[18px] text-white">{critical.map((x) => `${x.name} ${x.value} ${x.unit}`.trim()).join(' · ')}</P>
+            </Div>
+          </Div>
+        )}
+
         {/* Clinical summary first */}
         <Div className="flex-row items-start gap-3 rounded-tile bg-caution-50 p-4">
           <AlertTriangle className="mt-[1px] h-[17px] w-[17px] shrink-0 text-caution-700" strokeWidth={2.2} />
@@ -150,7 +178,13 @@ function ReportDetailBody() {
                   <P className="min-w-0 flex-1 text-body-lg font-medium leading-[20px] text-ink-900">{x.name}</P>
                   <P
                     className={`shrink-0 text-title-sm tabular-nums ${
-                      x.flag === 'normal' ? 'text-ink-900' : x.flag === 'high' ? 'text-critical-600' : 'text-caution-700'
+                      x.flag === 'normal' || x.flag === 'unknown'
+                        ? 'text-ink-900'
+                        : x.flag === 'critical'
+                          ? 'font-bold text-critical-700'
+                          : x.flag === 'high' || x.flag === 'low'
+                            ? 'text-critical-600'
+                            : 'text-caution-700'
                     }`}
                   >
                     {x.value} <Span className="text-caption font-medium text-ink-400">{x.unit}</Span>
@@ -190,7 +224,7 @@ function ReportDetailBody() {
             Reviewed and released by <Span className="font-bold text-ink-900">{r.pathologist}</Span>
           </P>
           <Divider className="my-3" />
-          <Btn onPress={() => showToast('Opening lab PDF', 'info')} className="tap flex-row w-full items-center justify-between text-left">
+          <Btn onPress={viewFile} className="tap flex-row w-full items-center justify-between text-left">
             <Span className="flex-row items-center gap-2.5">
               <FileText className="h-[16px] w-[16px] text-brand-600" strokeWidth={2.1} />
               <Span className="text-body-lg font-semibold text-brand-600">View full lab PDF</Span>

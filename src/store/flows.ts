@@ -18,6 +18,8 @@ import { nextPrescriptionId, usePrescriptions } from './prescriptions';
 import { useRecords } from './records';
 import { useSelection } from './selection';
 import { affectedByBlock, blockedDayKeys } from './selectors';
+import { showToast } from './toast';
+import { isDutyLocked, useVerification } from './verification';
 
 export const apptOf = (id: string) => useAppointments.getState().appointments.find((a) => a.id === id);
 
@@ -37,7 +39,13 @@ export async function loadSchedule() {
   useAppointments.getState().merge(await services.appointments.list());
 }
 
+/** Shown when an unverified doctor tries to go on duty: what to do next, not a server error. */
+export function explainDutyLocked() {
+  showToast('You can go on duty once you’re verified', 'info', 'Finish your registration and submit it for review. Patients can book you after our medical team approves it.');
+}
+
 export function setOnDuty(on: boolean) {
+  if (on && isDutyLocked(useVerification.getState().status)) return explainDutyLocked();
   if (LIVE) return liveSchedule.setOnDuty(on);
   useAppointments.getState().setOnDuty(on).catch(() => undefined);
 }
@@ -60,6 +68,12 @@ export function beginConsultation(apptId: string): string {
   useConsultation.getState().startCall(apptId);
   if (!appt) return 'dr-video-call';
   return appt.mode === 'audio' ? 'dr-audio-call' : appt.mode === 'clinic' ? 'dr-workspace' : 'dr-video-call';
+}
+
+/** The waiting room's Start: opens the consultation only once the server started it (null: it said why). */
+export function startConsultation(apptId: string): Promise<string | null> {
+  if (LIVE) return liveSchedule.startConsultation(apptId);
+  return Promise.resolve(beginConsultation(apptId));
 }
 
 export function markNoShow(apptId: string) {

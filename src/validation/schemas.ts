@@ -1,15 +1,36 @@
 import { z } from 'zod';
+import { mobileProblem, phoneProblem } from '../utils/mobileInput';
 import { minutesOf } from '../utils/date';
+import { bareName, tidyDoctorName } from '../utils/name';
 
 export const digits = (v: string) => v.replace(/\D/g, '');
 
 const required = (message: string) => z.string().trim().min(1, message);
 
+/** A doctor's full name: needs a name after any "Dr." title, and is saved tidied ("dr.ram" → "Dr. Ram"). */
+const doctorName = (schema: z.ZodString, message: string) =>
+  schema.refine((v) => bareName(v).replace(/[^\p{L}]/gu, '').length >= 2, message).transform(tidyDoctorName);
+
 export const loginSchema = z.object({
-  mobile: z.string().refine((v) => /^\d{10}$/.test(digits(v)) && digits(v).length === v.replace(/\s/g, '').length, 'Enter your 10-digit registered mobile number'),
+  mobile: z.string().superRefine((v, ctx) => {
+    const problem = mobileProblem(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }),
   password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 export type LoginForm = z.infer<typeof loginSchema>;
+
+export const registerSchema = z
+  .object({
+    name: doctorName(z.string().trim().min(3, 'Enter your full name, e.g. Dr. Ananya Rao').max(80, 'Use at most 80 characters'), 'Enter your full name, e.g. Dr. Ananya Rao'),
+    mobile: loginSchema.shape.mobile,
+    email: z.union([z.literal(''), z.email('Enter a valid email address')]),
+    password: z.string().min(8, 'Use at least 8 characters').max(128, 'Use at most 128 characters'),
+    confirm: z.string(),
+    agree: z.boolean().refine(Boolean, 'Accept the Practitioner Agreement to continue'),
+  })
+  .refine((v) => v.password === v.confirm, { message: 'The passwords don’t match', path: ['confirm'] });
+export type RegisterForm = z.infer<typeof registerSchema>;
 
 export const otpSchema = z.object({ code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code') });
 export type OtpForm = z.infer<typeof otpSchema>;
@@ -19,17 +40,18 @@ export type OtpForm = z.infer<typeof otpSchema>;
 export const REG_NO_PATTERN = /^[A-Za-z]{2,6}\/[A-Za-z]{2,6}\/\d{3,8}$|^[A-Za-z0-9/-]{5,20}$/;
 
 export const declaredSchema = z.object({
-  name: required('Enter your full name').min(3, 'Enter your full name'),
+  name: doctorName(required('Enter your full name').min(3, 'Enter your full name'), 'Enter your full name'),
   regNo: required('Enter your registration number').regex(REG_NO_PATTERN, 'Enter the number as printed on your certificate'),
   council: required('Select your medical council'),
-  specialization: required('Select your specialization'),
+  specialization: required('Select at least one specialization'),
+  additionalSpecializations: z.array(z.string()).max(4, 'Choose up to 5 specializations in all').default([]),
   qualification: required('Enter your qualification'),
   experience: required('Select your experience').regex(/^\d{1,2} years?$/, 'Select your experience'),
 });
 export type DeclaredForm = z.infer<typeof declaredSchema>;
 
 export const profileSetupSchema = z.object({
-  name: required('Enter your full name').min(3, 'Enter your full name'),
+  name: doctorName(required('Enter your full name').min(3, 'Enter your full name'), 'Enter your full name'),
   qualification: required('Enter your qualification'),
   specialization: required('Select your specialization'),
   experience: required('Select your experience'),
@@ -51,7 +73,17 @@ export type ProfessionalInfoForm = z.infer<typeof professionalInfoSchema>;
 export const qualificationSchema = z.object({
   degree: required('Enter the degree'),
   org: required('Enter the institution'),
-  years: required('Enter the years').regex(/^\d{4}\s*[–-]\s*(\d{4}|Present)$/, 'Use the format 2009 – 2012'),
+  years: required('Enter the years')
+    .regex(/^\d{4}\s*[–-]\s*(\d{4}|present)$/i, 'Use the format 2009 – 2012')
+    .superRefine((v, ctx) => {
+      // Same limits the server applies (1950 onwards, end not before start), checked here so the doctor sees why.
+      const [from, to] = v.split(/\s*[–-]\s*/).map((t) => (/present/i.test(t) ? null : Number(t)));
+      const thisYear = new Date().getFullYear();
+      if (from === null || from === undefined || from < 1950 || from > thisYear) ctx.addIssue({ code: 'custom', message: `Start year must be between 1950 and ${thisYear}` });
+      else if (to !== null && to !== undefined && to < from) ctx.addIssue({ code: 'custom', message: 'The end year can’t be before the start year' });
+      else if (to !== null && to !== undefined && to > thisYear + 10) ctx.addIssue({ code: 'custom', message: 'Check the end year' });
+    })
+    .transform((v) => v.replace(/\s*[–-]\s*/, ' – ').replace(/present$/i, 'Present')),
 });
 export type QualificationForm = z.infer<typeof qualificationSchema>;
 
@@ -231,14 +263,18 @@ export const feesSchema = z
   });
 export type FeesForm = z.infer<typeof feesSchema>;
 
-export const netEarning = (feeAmount: number) => Math.round(feeAmount * 0.88);
+/** What the doctor keeps of a fee after the KDC+ platform fee (their own rate; 12% is the default). */
+export const netEarning = (feeAmount: number, commissionPct = 12) => Math.round((feeAmount * (100 - commissionPct)) / 100);
 
 export const clinicSchema = z.object({
   clinic: required('Enter the hospital or clinic name'),
   address: required('Enter the address'),
   city: required('Enter the city'),
   pin: z.string().regex(/^\d{6}$/, 'PIN code must be 6 digits'),
-  clinicPhone: z.string().refine((v) => digits(v).length >= 10, 'Enter a valid phone number'),
+  clinicPhone: z.string().superRefine((v, ctx) => {
+    const problem = phoneProblem(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  }),
   acceptsInPerson: z.boolean(),
 });
 export type ClinicForm = z.infer<typeof clinicSchema>;

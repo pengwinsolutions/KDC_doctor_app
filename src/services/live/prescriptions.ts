@@ -30,12 +30,14 @@ export function draftBody(rx: Prescription) {
     diagnosis: rx.diagnosis.map((d) => d.trim()).filter((d) => d.length >= 2),
     items: rx.medicines.map((m) => {
       const known = knownMedicine(m.name);
+      const medicineCode = m.medicineCode ?? known?.code;
       return {
-        ...(known ? { medicineCode: known.code } : {}),
+        ...(medicineCode ? { medicineCode } : {}),
         name: m.name.trim(),
         ...(m.strength.trim() ? { strength: m.strength.trim() } : {}),
         // The composition: the allergy check on the server reads it.
-        generic: (known?.salts.length ? known.salts.join(' + ') : known?.generic || m.name).slice(0, 200),
+        // Kept on the medicine through the draft round-trip, so a restart never turns it into the brand name.
+        generic: (known?.salts.length ? known.salts.join(' + ') : m.generic || known?.generic || m.name).slice(0, 200),
         dosage: m.dosage,
         frequency: m.frequency,
         duration: m.duration,

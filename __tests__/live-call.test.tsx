@@ -1,18 +1,27 @@
 /**
- * The doctor's live call (LiveKit stand-in in test-support/livekit.tsx), and the clinic-visit
+ * The doctor's live call (VideoSDK stand-in in test-support/videosdk.tsx), and the clinic-visit
  * actions that now reach the server: marking a patient arrived and completing without a
  * prescription.
  */
 import React from 'react';
 import { Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { livekit, resetLiveKit, updateLiveKit, AudioSession, DisconnectReason, RoomEvent } from '../test-support/livekit';
+import { videosdk, resetVideoSdk, updateVideoSdk, Constants } from '../test-support/videosdk';
 import { CallRoom, callStatus, useLiveCall } from '../src/call/CallRoom';
+import { joinableMedia, type MediaCredentials } from '../src/call/media';
 
 const mockPost = jest.fn(async (_path: string, _body?: unknown): Promise<unknown> => ({}));
 jest.mock('../src/services/live/http', () => ({ api: { post: (path: string, body?: unknown) => mockPost(path, body), get: jest.fn() } }));
 
-const media = { provider: 'livekit', url: 'wss://rtc.kdcplus.test', roomId: 'KDC-CN-ABCD2345', token: 'doctor-token', expiresAt: '2026-11-23T12:00:00Z' };
+const media: MediaCredentials = {
+  provider: 'videosdk',
+  url: 'https://api.videosdk.live',
+  roomId: 'abcd-efgh-ijkl',
+  token: 'doctor-token',
+  expiresAt: '2026-11-23T12:00:00Z',
+  participantId: 'doctor-1',
+  mode: 'video',
+};
 
 let controls: ReturnType<typeof useLiveCall> = null;
 function Probe() {
@@ -20,11 +29,11 @@ function Probe() {
   return <Text>{controls ? (callStatus(controls, 'Arjun Sharma') ?? 'on call') : 'no call'}</Text>;
 }
 
-async function mount(mode: 'video' | 'audio' = 'video') {
+async function mount(creds: MediaCredentials = media, mode: 'video' | 'audio' = 'video') {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     tree = ReactTestRenderer.create(
-      <CallRoom media={media} mode={mode} code="KDC-AP-9">
+      <CallRoom media={creds} mode={mode} code="KDC-AP-9" name="Dr. Kavya Rao">
         <Probe />
       </CallRoom>,
     );
@@ -32,57 +41,109 @@ async function mount(mode: 'video' | 'audio' = 'video') {
   return tree;
 }
 const text = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findAllByType(Text).map((t) => t.props.children).join(' ');
-const emit = (event: string, ...args: unknown[]) => act(async () => livekit.room.emit(event, ...args));
+const fire = (name: string, ...args: unknown[]) => act(async () => videosdk.fire(name, ...args));
 
 beforeEach(() => {
-  resetLiveKit();
+  resetVideoSdk();
   mockPost.mockClear();
   controls = null;
 });
 
 describe('the doctor’s call room', () => {
-  it('joins with the server’s credentials and gives the screens live controls', async () => {
+  it('joins the VideoSDK room with the server’s credentials and gives the screens live controls', async () => {
     const tree = await mount();
-    expect(livekit.roomProps).toMatchObject({ serverUrl: 'wss://rtc.kdcplus.test', token: 'doctor-token', connect: true, video: true });
-    expect(AudioSession.startAudioSession).toHaveBeenCalled();
+    expect(videosdk.providerProps).toMatchObject({
+      token: 'doctor-token',
+      joinWithoutUserInteraction: true,
+      config: { roomId: 'abcd-efgh-ijkl', participantId: 'doctor-1', participantName: 'Dr. Kavya Rao', micEnabled: true, camEnabled: true },
+    });
     expect(text(tree)).toContain('Connecting…');
-    await emit(RoomEvent.Connected);
+    await fire('onRoomJoined');
     expect(text(tree)).toContain('Waiting for Arjun Sharma to join');
+    // A video call starts on the loudspeaker.
+    expect(videosdk.changeMic).toHaveBeenLastCalledWith('SPEAKER_PHONE');
 
     // The patient joins with their camera on.
-    await act(async () =>
-      updateLiveKit(() => {
-        livekit.remote = [{ identity: 'patient-4' }];
-        livekit.cameras = [{ participant: { isLocal: false, identity: 'patient-4' }, publication: { isMuted: false } }];
-      }),
-    );
+    await act(async () => updateVideoSdk(() => void videosdk.remote.set('patient-4', true)));
+    await fire('onParticipantJoined', { id: 'patient-4' });
     expect(text(tree)).toContain('on call');
-    expect(controls?.remoteCamera).toBeTruthy();
-    expect(controls?.ownCamera).toBeNull();
+    expect(controls?.remoteCamera).toMatchObject({ participantId: 'patient-4' });
+    expect(controls?.ownCamera).toMatchObject({ participantId: 'doctor-1' });
 
     await act(async () => controls!.toggleMic());
-    expect(livekit.local.setMicrophoneEnabled).toHaveBeenCalledWith(false);
+    expect(videosdk.toggleMic).toHaveBeenCalled();
     await act(async () => controls!.toggleCamera());
-    expect(livekit.local.setCameraEnabled).toHaveBeenCalledWith(false);
-    // Leaving hands the disconnect to LiveKitRoom (connect off) instead of racing it.
+    expect(videosdk.toggleCam).toHaveBeenCalled();
+    await act(async () => controls!.switchCamera());
+    expect(videosdk.changeCam).toHaveBeenCalledWith();
+    await act(async () => controls!.toggleSpeaker());
+    expect(videosdk.changeMic).toHaveBeenLastCalledWith('EARPIECE');
+
+    // The patient's camera goes off, then they leave.
+    await act(async () => updateVideoSdk(() => void videosdk.remote.set('patient-4', false)));
+    expect(controls?.remoteCamera).toBeNull();
+    await act(async () => updateVideoSdk(() => void videosdk.remote.delete('patient-4')));
+    await fire('onParticipantLeft', { id: 'patient-4' }, { code: 0, message: '' });
+    expect(text(tree)).toContain('Arjun Sharma left the call');
+
+    // Leaving leaves once, even when the screen then closes.
     await act(async () => controls!.leave());
-    expect(livekit.roomProps).toMatchObject({ connect: false });
-    expect(livekit.room.disconnect).not.toHaveBeenCalled();
     await act(async () => tree.unmount());
-    expect(AudioSession.stopAudioSession).toHaveBeenCalled();
+    expect(videosdk.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the room when the call screen closes', async () => {
+    const tree = await mount();
+    await fire('onRoomJoined');
+    await act(async () => tree.unmount());
+    expect(videosdk.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the camera off for an audio call and holds it to the ear', async () => {
+    await mount({ ...media, mode: 'audio' }, 'audio');
+    expect(videosdk.providerProps).toMatchObject({ config: { camEnabled: false, micEnabled: true } });
+    await fire('onRoomJoined');
+    expect(videosdk.changeMic).toHaveBeenLastCalledWith('EARPIECE');
+    // No camera in an audio consultation: VideoSDK tokens can't stop it, so the app doesn't offer it.
+    expect(controls?.videoAllowed).toBe(false);
+    expect(controls?.cameraOn).toBe(false);
+    expect(controls?.ownCamera).toBeNull();
+    await act(async () => controls!.toggleCamera());
+    await act(async () => controls!.switchCamera());
+    expect(videosdk.toggleCam).not.toHaveBeenCalled();
+    expect(videosdk.changeCam).not.toHaveBeenCalled();
+  });
+
+  it('follows the server’s mode: an audio call on the video screen joins with the camera off', async () => {
+    await mount({ ...media, mode: 'audio' }, 'video');
+    expect(videosdk.providerProps).toMatchObject({ config: { camEnabled: false } });
+    expect(controls?.videoAllowed).toBe(false);
   });
 
   it('reports drops and reconnections, but not leaving on purpose', async () => {
-    await mount('audio');
-    expect(livekit.roomProps).toMatchObject({ video: false });
-    await emit(RoomEvent.Connected);
-    await emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
-    expect(mockPost).toHaveBeenLastCalledWith('doctor/consultations/KDC-AP-9/connection', { event: 'dropped' });
-    await emit(RoomEvent.Reconnected);
+    const tree = await mount();
+    await fire('onRoomJoined');
+    await fire('onRoomStateChanged', { roomState: 'RECONNECTING' });
+    expect(text(tree)).toContain('Reconnecting…');
+    await fire('onRoomStateChanged', { roomState: 'CONNECTED' });
     expect(mockPost).toHaveBeenLastCalledWith('doctor/consultations/KDC-AP-9/connection', { event: 'reconnected' });
+    await fire('onQualityLimitation', { type: 'bandwidth', state: 'detected', timestamp: 1 });
+    expect(controls?.weak).toBe(true);
+
+    await fire('onRoomLeft', { code: Constants.leaveReason.WEBSOCKET_CONNECTION_ATTEMPTS_EXHAUSTED, message: 'lost' });
+    expect(mockPost).toHaveBeenLastCalledWith('doctor/consultations/KDC-AP-9/connection', { event: 'dropped' });
+    expect(controls?.link).toBe('lost');
+
     mockPost.mockClear();
-    await emit(RoomEvent.Disconnected, DisconnectReason.CLIENT_INITIATED);
+    await fire('onRoomLeft', { code: Constants.leaveReason.MANUAL_LEAVE_CALLED, message: '' });
     expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('joins only VideoSDK credentials', () => {
+    expect(joinableMedia(media)).toBe(media);
+    expect(joinableMedia({ ...media, provider: 'livekit' })).toBeNull();
+    expect(joinableMedia({ ...media, provider: 'none' })).toBeNull();
+    expect(joinableMedia(null)).toBeNull();
   });
 });
 
@@ -90,7 +151,27 @@ describe('clinic visits and completion on the server', () => {
   /* eslint-disable @typescript-eslint/no-require-imports */
   const flows = require('../src/services/live/flows-schedule') as typeof import('../src/services/live/flows-schedule');
   const { useAppointments } = require('../src/store/appointments') as typeof import('../src/store/appointments');
+  const { useCallMedia } = require('../src/call/media') as typeof import('../src/call/media');
   const apptId = () => useAppointments.getState().appointments[0].id;
+
+  it('keeps VideoSDK credentials from the start call, and says plainly when another provider can’t be joined', async () => {
+    const id = apptId();
+    mockPost.mockResolvedValueOnce({ media });
+    flows.beginConsultation(id);
+    await act(async () => undefined);
+    expect(useCallMedia.getState().byAppt[id]).toEqual({ media, notice: null });
+
+    mockPost.mockResolvedValueOnce({ media: { ...media, provider: 'livekit' } });
+    flows.beginConsultation(id);
+    await act(async () => undefined);
+    expect(useCallMedia.getState().byAppt[id].media).toBeNull();
+    expect(useCallMedia.getState().byAppt[id].notice).toMatch(/aren’t available/);
+
+    mockPost.mockResolvedValueOnce({ media: null, mediaUnavailableReason: 'Video calls aren’t set up yet.' });
+    flows.beginConsultation(id);
+    await act(async () => undefined);
+    expect(useCallMedia.getState().byAppt[id]).toEqual({ media: null, notice: 'Video calls aren’t set up yet.' });
+  });
 
   it('marks the patient arrived on the server, and puts the status back if the server refuses', async () => {
     const id = apptId();

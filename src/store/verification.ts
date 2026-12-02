@@ -10,7 +10,7 @@ import { persistStorage } from './storage';
 import { LIVE } from '../services/config';
 
 /** Live builds start empty; the application comes from the server (services/live/sync-account.ts). */
-export const EMPTY_DECLARED: DeclaredDetails = { name: '', regNo: '', council: '', specialization: '', qualification: '', experience: 0 };
+export const EMPTY_DECLARED: DeclaredDetails = { name: '', regNo: '', council: '', specialization: '', additionalSpecializations: [], qualification: '', experience: 0 };
 
 interface VerificationState {
   status: VerificationStatus;
@@ -129,3 +129,7 @@ export const useVerification = create<VerificationState>()(
     },
   ),
 );
+
+/** Live: only a verified doctor may go on duty (the server refuses anyone else), so the app locks the switch until then. */
+export const isDutyLocked = (status: VerificationStatus): boolean => LIVE && status !== 'approved';
+export const useDutyLocked = (): boolean => useVerification((s) => isDutyLocked(s.status));

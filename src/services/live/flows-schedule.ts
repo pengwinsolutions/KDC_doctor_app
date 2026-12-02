@@ -6,7 +6,7 @@
  */
 import type { Appointment } from '../../types';
 import type { BlockTimeForm } from '../../validation/schemas';
-import { useCallMedia, type MediaCredentials } from '../../call/media';
+import { joinableMedia, useCallMedia, type MediaCredentials } from '../../call/media';
 import { useAppointments } from '../../store/appointments';
 import { useConsultation } from '../../store/consultation';
 import { useSelection } from '../../store/selection';
@@ -40,29 +40,69 @@ export function acceptRequest(apptId: string) {
   useAppointments.getState().patch(apptId, { requested: false });
 }
 
-/**
- * Starts (or rejoins) the consultation on the server: the appointment becomes in
- * progress, and the server returns the call credentials (LiveKit) the call screens
- * join with. Returns the screen the consultation happens on.
- */
-export function beginConsultation(apptId: string): string {
+type StartReply = { session?: { startedAt: string | null }; media?: MediaCredentials | null; mediaUnavailableReason?: string | null };
+
+const startOnServer = (apptId: string) => api.post<StartReply>(`doctor/consultations/${encodeURIComponent(apptId)}/start`, {});
+
+/** The consultation is open on the phone: selected, in progress, its call clock running. */
+function openLocally(apptId: string) {
   const appt = apptOf(apptId);
   useSelection.getState().select({ apptId, patientId: appt?.patientId ?? null, rxKey: apptId, viewRxId: null });
   useAppointments.getState().patch(apptId, { status: 'in-progress', requested: false });
   useConsultation.getState().startCall(apptId);
-  api.post<{ session?: { startedAt: string | null }; media?: MediaCredentials | null; mediaUnavailableReason?: string | null }>(`doctor/consultations/${encodeURIComponent(apptId)}/start`, {}).then((r) => {
-    // The call screens join with these (clinic visits have none, and no notice either).
-    useCallMedia.getState().set(apptId, r?.media ?? null, r?.mediaUnavailableReason ?? null);
-    // A rejoin carries on the server's clock (the phone's started again from zero).
-    const started = r?.session?.startedAt ? Date.parse(r.session.startedAt) : NaN;
-    if (Number.isFinite(started)) useConsultation.setState((s) => (s.active?.apptId === apptId ? { active: { ...s.active, startedAt: started } } : s));
+}
+
+/** The server's answer to a start: the call credentials, and its clock. */
+function adoptStart(apptId: string, r: StartReply | undefined) {
+  // The call screens join with these (clinic visits have none, and no notice either).
+  // Credentials for another provider (or none) leave the screens' "isn't connected" notice.
+  const media = joinableMedia(r?.media);
+  const notice = r?.mediaUnavailableReason ?? (r?.media && !media ? 'Calls aren’t available in this version of the app. Notes and the prescription still work.' : null);
+  useCallMedia.getState().set(apptId, media, notice);
+  // A rejoin carries on the server's clock (the phone's started again from zero).
+  const started = r?.session?.startedAt ? Date.parse(r.session.startedAt) : NaN;
+  if (Number.isFinite(started)) useConsultation.setState((s) => (s.active?.apptId === apptId ? { active: { ...s.active, startedAt: started } } : s));
+}
+
+const screenOf = (appt: Appointment | undefined) => (!appt ? 'dr-video-call' : appt.mode === 'audio' ? 'dr-audio-call' : appt.mode === 'clinic' ? 'dr-workspace' : 'dr-video-call');
+
+/**
+ * Starts (or rejoins) the consultation on the server: the appointment becomes in
+ * progress, and the server returns the call credentials (VideoSDK) the call screens
+ * join with. Returns the screen the consultation happens on.
+ */
+export function beginConsultation(apptId: string): string {
+  const appt = apptOf(apptId);
+  openLocally(apptId);
+  startOnServer(apptId).then((r) => {
+    adoptStart(apptId, r);
     refresh();
   }, (e) => {
     showToast(messageOf(e, 'Couldn’t start the consultation'), 'critical');
     refresh();
   });
-  if (!appt) return 'dr-video-call';
-  return appt.mode === 'audio' ? 'dr-audio-call' : appt.mode === 'clinic' ? 'dr-workspace' : 'dr-video-call';
+  return screenOf(appt);
+}
+
+/**
+ * The waiting room's Start: asks the server first, and opens the consultation only if it
+ * started (not for one that was cancelled meanwhile, or before the waiting room opens).
+ * Returns the screen to open, or null (the reason was shown).
+ */
+export async function startConsultation(apptId: string): Promise<string | null> {
+  let r: StartReply;
+  try {
+    r = await startOnServer(apptId);
+  } catch (e) {
+    showToast(messageOf(e, 'Couldn’t start the consultation'), 'critical');
+    refresh();
+    return null;
+  }
+  const appt = apptOf(apptId);
+  openLocally(apptId);
+  adoptStart(apptId, r);
+  refresh();
+  return screenOf(appt);
 }
 
 /** Clinic visit: the patient is at the clinic (on the server, the appointment moves to "waiting"). */

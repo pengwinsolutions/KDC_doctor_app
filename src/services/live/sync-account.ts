@@ -29,6 +29,7 @@ import type {
   VerificationStatus,
 } from '../../types';
 import { localTodayKey, recordDate } from '../../utils/date';
+import { bareName, tidyDoctorName } from '../../utils/name';
 
 /* --------------------------------------------------------------- Helpers */
 
@@ -97,12 +98,14 @@ export interface ApiProfile {
 export const toQualification = (q: ApiQualification): Qualification => ({ degree: q.degree, org: q.institution, years: `${q.yearFrom} – ${q.yearTo ?? 'Present'}` });
 
 export function toProfile(p: ApiProfile): DoctorProfile {
-  const bare = p.name.replace(/^Dr\.?\s+/i, '').trim();
+  // Older accounts may hold the name as typed ("Dr.ram"); show it tidied.
+  const name = tidyDoctorName(p.name) || p.name;
+  const bare = bareName(name);
   const parts = bare.split(/\s+/);
   return {
     ...EMPTY_PROFILE,
     id: p.code,
-    name: p.name,
+    name,
     shortName: `Dr. ${parts[parts.length - 1] ?? bare}`,
     firstName: parts[0] ?? bare,
     // A photo is an authenticated file; the app shows initials until one can be fetched.
@@ -120,7 +123,9 @@ export function toProfile(p: ApiProfile): DoctorProfile {
     email: p.email ?? '',
     hospital: p.hospital ?? '',
     clinic: p.clinicName ?? '',
-    address: [p.clinicAddress, p.locality, p.city && p.pincode ? `${p.city} – ${p.pincode}` : p.city].filter(Boolean).join(', '),
+    // Raw for the edit form (saving the composed line back grew it on every save); composed only for display.
+    address: p.clinicAddress ?? '',
+    addressLine: [p.clinicAddress, p.locality, p.city && p.pincode ? `${p.city} – ${p.pincode}` : p.city].filter(Boolean).join(', '),
     city: p.city ?? '',
     pin: p.pincode ?? '',
     clinicPhone: p.clinicPhone ?? '',
@@ -149,7 +154,7 @@ interface ApiVerification {
   status: 'draft' | 'submitted' | 'in_review' | 'docs_requested' | 'ready' | 'approved' | 'rejected';
   canEdit: boolean;
   missing: string[];
-  declared: { name: string; regNo: string | null; council: { id: number; name: string } | null; specialty: { id: number; name: string } | null; qualification: string | null; experienceYears: number | null };
+  declared: { name: string; regNo: string | null; council: { id: number; name: string } | null; specialty: { id: number; name: string } | null; additionalSpecialties?: { id: number; name: string }[]; qualification: string | null; experienceYears: number | null };
   documents: { type: string; label: string; required: boolean; state: 'missing' | 'review' | 'verified' | 'rejected'; note: string | null; file: { name: string; sizeBytes: number } | null }[];
   submittedAt: string | null;
   slaDueAt: string | null;
@@ -192,16 +197,18 @@ export async function loadVerification(): Promise<VerificationStatus> {
   useVerification.setState({
     status,
     serverStatus: v.status,
-    canSubmit: v.canEdit && (v.status === 'draft' || v.status === 'docs_requested'),
+    // Editable means sendable: a draft, a documents request, or a rejection (a new application).
+    canSubmit: v.canEdit,
     missingItems: v.missing,
     submitted: v.submittedAt ? dateOf(v.submittedAt) : 'not yet',
     expected: v.slaDueAt ? `by ${dateOf(v.slaDueAt)}` : 'within 48 hours',
     rejectionReason: v.status === 'docs_requested' ? (v.requestMessage ?? 'The review team asked for more documents.') : v.status === 'rejected' ? (v.decision?.reason ?? 'Your application was not approved.') : '',
     declared: {
-      name: v.declared.name,
+      name: tidyDoctorName(v.declared.name) || v.declared.name,
       regNo: v.declared.regNo ?? '',
       council: v.declared.council?.name ?? '',
       specialization: v.declared.specialty?.name ?? '',
+      additionalSpecializations: (v.declared.additionalSpecialties ?? []).map((s: { name: string }) => s.name),
       qualification: v.declared.qualification ?? '',
       experience: v.declared.experienceYears ?? 0,
     },

@@ -46,7 +46,7 @@ interface ApiPatient {
   nextConsultation: { code: string; startsAt: string; mode: Mode } | null;
   history: { appointmentCode: string; date: string; mode: Mode; durationMin: number; summary: string | null; prescriptionCode: string | null }[];
   prescriptions: { code: string; status: string; issuedAt: string | null; diagnosis: string[] }[];
-  documents?: unknown[];
+  documents?: { id: number; kind: string | null; title: string | null; createdAt: string | null }[];
 }
 
 interface ApiReport {
@@ -66,7 +66,8 @@ interface ApiReport {
 interface ApiReportDetail extends ApiReport {
   pathologist: string | null;
   summary: string | null;
-  results: { name: string; value: string; unit: string | null; range: string | null; flag: 'normal' | 'borderline' | 'high' | 'low' }[];
+  results: { name: string; value: string; unit: string | null; range: string | null; flag: 'normal' | 'borderline' | 'high' | 'low' | 'critical' }[];
+  files?: { fileId: number; kind: string | null; pages: number | null; primary: boolean }[];
   reviews: { doctor: { code: string; name: string }; note: string | null }[];
 }
 
@@ -78,7 +79,7 @@ export interface ApiPrescription {
   mode: Mode;
   patient: { memberId: number | null; name: string | null };
   diagnosis: string[];
-  items: { name: string; strength: string | null; generic: string; dosage: string; frequency: string; duration: string; food: string | null; instructions: string | null; allergyOverride: { allergens: string[]; reason: string; at: string } | null }[];
+  items: { medicineCode?: string | null; name: string; strength: string | null; generic: string; dosage: string; frequency: string; duration: string; food: string | null; instructions: string | null; allergyOverride: { allergens: string[]; reason: string; at: string } | null }[];
   advice: string[];
   investigations: string[];
   followUp: { required: boolean; date: string | null; mode: Mode | null; note: string | null };
@@ -90,8 +91,9 @@ export interface ApiPrescription {
 const dayOf = (iso: string | null | undefined) => (iso ? recordDate(localTodayKey(new Date(iso))) : '');
 const gender = (g: string | null): Patient['gender'] => (g === 'female' ? 'Female' : 'Male');
 const CATEGORY: Record<ApiReport['category'], Report['category']> = { blood: 'Blood Tests', imaging: 'Imaging', other: 'Other' };
-/** The app shows normal, borderline or high; a low value is out of range too, so it reads as high (flagged). */
-const FLAG: Record<ApiReportDetail['results'][number]['flag'], ReportResult['flag']> = { normal: 'normal', borderline: 'borderline', high: 'high', low: 'high' };
+/** Each server flag as itself; one this app doesn't know reads as unknown, never as normal. */
+const FLAG: Record<ApiReportDetail['results'][number]['flag'], ReportResult['flag']> = { normal: 'normal', borderline: 'borderline', high: 'high', low: 'low', critical: 'critical' };
+export const flagOf = (flag: string): ReportResult['flag'] => (Object.prototype.hasOwnProperty.call(FLAG, flag) ? FLAG[flag as keyof typeof FLAG] : 'unknown');
 
 function nextLabel(iso: string | null): string | undefined {
   if (!iso) return undefined;
@@ -142,14 +144,21 @@ function toReportDetail(r: ApiReportDetail): ReportDetail {
     reported: dayOf(r.reportedAt),
     pathologist: r.pathologist ?? '',
     summary: r.summary ?? '',
-    results: r.results.map((x) => ({ name: x.name, value: x.value, unit: x.unit ?? '', range: x.range ?? '', flag: FLAG[x.flag] ?? 'normal' })),
+    results: r.results.map((x) => ({ name: x.name, value: x.value, unit: x.unit ?? '', range: x.range ?? '', flag: flagOf(x.flag) })),
+    files: (r.files ?? []).map((f) => ({ id: f.fileId, kind: f.kind, primary: f.primary })),
   };
 }
+
+/** Where the app downloads a report file and a patient's document (behind the doctor's sign-in). */
+export const reportFilePath = (code: string, fileId: number) => `doctor/reports/${encodeURIComponent(code)}/files/${fileId}`;
+export const patientDocumentPath = (patientId: string, docId: number) => `doctor/patients/${encodeURIComponent(patientId)}/documents/${docId}/content`;
 
 export function toPrescription(p: ApiPrescription): Prescription {
   const medicines: PrescribedMedicine[] = p.items.map((i) => ({
     name: i.name,
     strength: i.strength ?? '',
+    ...(i.medicineCode ? { medicineCode: i.medicineCode } : {}),
+    ...(i.generic ? { generic: i.generic } : {}),
     dosage: i.dosage,
     frequency: i.frequency,
     duration: i.duration,
@@ -234,6 +243,7 @@ export async function loadPatient(id: string): Promise<void> {
       lastConsult: dayOf(p.lastConsultation) || '—',
       nextAppointment: p.nextConsultation ? nextLabel(p.nextConsultation.startsAt) : undefined,
       documents: p.documents?.length ?? 0,
+      documentFiles: (p.documents ?? []).map((d) => ({ id: d.id, title: d.title?.trim() || 'Document', kind: d.kind ? d.kind.charAt(0).toUpperCase() + d.kind.slice(1).replace(/_/g, ' ') : '', date: dayOf(d.createdAt) })),
     };
     const history: ConsultationHistoryEntry[] = p.history.map((h) => ({
       id: `h-${h.appointmentCode}`,

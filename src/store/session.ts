@@ -14,6 +14,8 @@ interface SessionState {
   otpMode: 'login' | 'recovery';
   requestOtp: (mobile: string, password: string) => Promise<void>;
   requestRecovery: (mobile: string) => Promise<void>;
+  /** Registration: creates the doctor account; the SMS code then signs in. */
+  requestRegistration: (details: { name: string; mobile: string; email?: string; password: string }) => Promise<void>;
   verifyOtp: (code: string) => Promise<void>;
   resendOtp: () => Promise<void>;
   /** Recovery: the code and a new password. Afterwards the doctor signs in with it. */
@@ -31,6 +33,11 @@ export const useSession = create<SessionState>()(
       requestOtp: async (mobile, password) => {
         const normalized = digits(mobile);
         await services.auth.login(normalized, password);
+        set({ otpMobile: normalized, otpMode: 'login' });
+      },
+      requestRegistration: async (details) => {
+        const normalized = digits(details.mobile);
+        await services.auth.register({ ...details, mobile: normalized });
         set({ otpMobile: normalized, otpMode: 'login' });
       },
       requestRecovery: async (mobile) => {

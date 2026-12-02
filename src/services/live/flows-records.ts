@@ -11,7 +11,7 @@
  *   books it), so no appointment is added here.
  */
 import { unresolvedConflicts } from '../../domain/allergy';
-import { knownMedicine } from '../../domain/medicines';
+import { saltsOf } from '../../domain/medicines';
 import { useAppointments } from '../../store/appointments';
 import { useConsultation } from '../../store/consultation';
 import { usePrescriptions } from '../../store/prescriptions';
@@ -173,7 +173,7 @@ export async function sendPrescription(key: string): Promise<SendResult> {
   if (rx.medicines.length === 0) return { ok: false, reason: 'empty' };
   const patient = useRecords.getState().patientById(rx.patientId);
   // The app's gate, with each medicine's composition from the catalogue where known.
-  const withSalts = rx.medicines.map((m) => ({ ...m, salts: knownMedicine(m.name)?.salts ?? [] }));
+  const withSalts = rx.medicines.map((m) => ({ ...m, salts: saltsOf(m) }));
   const unresolved = unresolvedConflicts(withSalts, patient.allergies);
   if (unresolved.length) return { ok: false, reason: 'allergy', unresolved };
 

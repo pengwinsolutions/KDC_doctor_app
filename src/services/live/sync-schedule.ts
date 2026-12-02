@@ -8,7 +8,7 @@ import type { Appointment, ApptStatus, BlockedTime, Mode, PendingAction, Working
 import { useAppointments } from '../../store/appointments';
 import { useAvailability } from '../../store/availability';
 import { useConsultation } from '../../store/consultation';
-import { longDate, minutesOf, shortDate, timeLabel, TODAY_KEY } from '../../utils/date';
+import { longDate, minutesOf, setTodayKey, shortDate, timeLabel, TODAY_KEY } from '../../utils/date';
 import { api } from './http';
 import { registerDomain } from './sync';
 
@@ -29,6 +29,8 @@ export interface ApiAppointment {
   patient: { memberId: number | null; name: string; age: number | null; gender: string | null; relation: string | null };
   fee: number;
   requested: boolean;
+  /** The call has ended; the visit completes once the notes or prescription are done. */
+  awaitingNotes?: boolean;
 }
 
 interface ApiSchedule {
@@ -93,6 +95,7 @@ export function toAppointment(a: ApiAppointment): Appointment {
     fee: a.fee,
     isFollowUp: a.isFollowUp,
     ...(a.status === 'requested' ? { requested: true } : {}),
+    ...(a.awaitingNotes ? { awaitingNotes: true } : {}),
   };
 }
 
@@ -166,11 +169,20 @@ async function pages(scope: string, max: number): Promise<ApiAppointment[]> {
   return out.slice(0, max);
 }
 
-/** Today, what's coming, and the recent past (completed, cancelled). */
+/** The clinic's date for today (the server's time zone): what "today" means on every screen. */
+async function clinicToday(): Promise<void> {
+  const s = await api.get<{ date?: string }>('doctor/appointments/summary').catch(() => null);
+  setTodayKey(s?.date);
+}
+
+/**
+ * Today, what's coming, the recent past (completed, cancelled), and consultations from earlier
+ * days that were never closed (`open`: started or due before midnight, still the doctor's to finish).
+ */
 export async function loadAppointments(): Promise<Appointment[]> {
-  const [today, upcoming, completed, cancelled] = await Promise.all([pages('today', 200), pages('upcoming', 300), pages('completed', 200), pages('cancelled', 100)]);
+  const [today, upcoming, completed, cancelled, open] = await Promise.all([pages('today', 200), pages('upcoming', 300), pages('completed', 200), pages('cancelled', 100), pages('open', 100).catch(() => [] as ApiAppointment[]), clinicToday()]);
   const seen = new Set<string>();
-  const rows = [...today, ...upcoming, ...completed, ...cancelled].filter((a) => !seen.has(a.code) && seen.add(a.code));
+  const rows = [...open, ...today, ...upcoming, ...completed, ...cancelled].filter((a) => !seen.has(a.code) && seen.add(a.code));
   // Every booked patient has a name on the schedule, even before their record is opened.
   for (const a of rows) if (a.patient.memberId !== null) upsertPatientStub({ id: String(a.patient.memberId), name: a.patient.name, age: a.patient.age, gender: a.patient.gender });
   const appointments = rows.map(toAppointment);

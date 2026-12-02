@@ -18,6 +18,7 @@ import {
   Bell,
   CircleAlert,
   Clock,
+  Lock,
 } from '../primitives/icons'
 import { useNav, type TabId } from '../../navigation/navigation'
 import { InTabs } from '../ui/Nav'
@@ -26,6 +27,8 @@ import { StatusBadge } from '../ui/Display'
 import { rupee } from '../../mock-data/mock'
 import type { Appointment, ApptStatus, Mode, Patient, Report } from '../../types'
 import { useRecords } from '../../store/records'
+import { isOpenFromEarlier } from '../../store/selectors'
+import { shortDate } from '../../utils/date'
 
 /* ------------------------------------------------------- Consultation mode */
 
@@ -186,9 +189,18 @@ export function ApptCard({
   dense?: boolean
 }) {
   const p = useRecords((st) => st.patientById(appt.patientId))
-  const s = STATUS[appt.status]
+  // A call that has ended but still needs notes isn't "in progress" any more.
+  const notesPending = Boolean(appt.awaitingNotes)
+  const s = notesPending ? { label: 'Notes pending', tone: 'caution', rail: 'bg-caution-600', dotShape: 'dot' as const } : STATUS[appt.status]
   const { Icon } = MODE[appt.mode]
   const live = appt.status === 'waiting' || appt.status === 'in-progress'
+  const strip = notesPending
+    ? 'Call ended · write the notes or prescription'
+    : appt.requested
+      ? 'Patient request · accept to see them'
+      : appt.status === 'waiting'
+        ? 'Patient is in the waiting room'
+        : 'Consultation in progress'
 
   return (
     <Div className="relative overflow-hidden rounded-tile bg-white shadow-tile">
@@ -197,7 +209,12 @@ export function ApptCard({
         {/* Clock column */}
         <Div className="w-[62px] shrink-0 pt-[1px]">
           <P className="whitespace-nowrap text-title-sm tabular-nums leading-none text-ink-900" style={{ marginRight: -14 }}>{appt.time.replace(' ', '')}</P>
-          <P className="mt-1 text-[10.5px] tabular-nums text-ink-400">to {appt.endTime.replace(' ', '')}</P>
+          {/* Live: still open from an earlier day, so the day matters more than the end time. */}
+          {isOpenFromEarlier(appt) ? (
+            <P className="mt-1 text-[10.5px] font-semibold tabular-nums text-caution-700">{shortDate(appt.dateKey)}</P>
+          ) : (
+            <P className="mt-1 text-[10.5px] tabular-nums text-ink-400">to {appt.endTime.replace(' ', '')}</P>
+          )}
         </Div>
 
         <Span className="mt-[3px] h-[34px] w-px shrink-0 bg-ink-100" />
@@ -224,14 +241,14 @@ export function ApptCard({
             <Span className="relative inline-flex flex-row h-[7px] w-[7px] rounded-full bg-caution-600" />
           </Span>
           <P className="min-w-0 flex-1 truncate text-body-sm font-semibold text-caution-700">
-            Patient waiting · 4 min
+            {strip}
           </P>
           <Btn
             onPress={onAction}
             className="tap flex-row h-[32px] shrink-0 items-center gap-1.5 rounded-chip bg-brand-600 px-3.5 text-body-sm font-bold text-white shadow-cta"
           >
-            <Icon className="h-[14px] w-[14px]" strokeWidth={2.4} />
-            {appt.requested ? 'Accept' : 'Join'}
+            {notesPending ? null : <Icon className="h-[14px] w-[14px]" strokeWidth={2.4} />}
+            {notesPending ? 'Finish' : appt.requested ? 'Accept' : appt.status === 'in-progress' ? 'Rejoin' : 'Join'}
           </Btn>
         </Div>
       )}
@@ -532,7 +549,7 @@ export function DoctorNav({ active }: { active: TabId }) {
 export function DoctorNavBar({ active, onSelect }: { active: TabId; onSelect: (t: (typeof TABS)[number]) => void }) {
   return (
     <Div
-      className="absolute inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/95 "
+      className="absolute inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white shadow-sheet"
       style={{ paddingBottom: tabBarInset() }}
     >
       <Div className="flex-row items-start justify-around px-1 pt-2">
@@ -560,10 +577,23 @@ export function DoctorNavBar({ active, onSelect }: { active: TabId; onSelect: (t
 /* --------------------------------------------------------- Duty switch */
 
 /** The doctor's own availability state — the one control that is always on screen. */
-export function DutyPill({ on = true, onClick }: { on?: boolean; onClick?: () => void }) {
+/** Locked: not verified yet, so going on duty isn't possible; the pill says so instead of offering a switch. */
+export function DutyPill({ on = true, locked = false, onClick }: { on?: boolean; locked?: boolean; onClick?: () => void }) {
+  if (locked)
+    return (
+      <Btn
+        onPress={onClick}
+        accessibilityLabel="Not verified yet. Going on duty opens once your account is verified"
+        className="tap inline-flex flex-row items-center gap-1.5 rounded-chip bg-white/10 px-2.5 py-[6px] ring-1 ring-inset ring-white/20"
+      >
+        <Lock className="h-[12px] w-[12px] text-caution-300" strokeWidth={2.6} />
+        <Span className="text-[11.5px] font-bold text-white/85">Not verified</Span>
+      </Btn>
+    )
   return (
     <Btn
       onPress={onClick}
+      accessibilityLabel={on ? 'On duty. Tap to go off duty' : 'Off duty. Tap to go on duty'}
       className={`tap inline-flex flex-row items-center gap-2 rounded-chip px-2.5 py-[6px] ring-1 ring-inset   ${
         on ? 'bg-vital-600/15 border-vital-500/30' : 'bg-white/10 border-white/20'
       }`}

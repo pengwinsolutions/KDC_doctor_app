@@ -7,6 +7,8 @@ export interface AuthSession {
 
 export interface AuthService {
   login(mobile: string, password: string): Promise<void>;
+  /** A doctor applying to join: creates the account and sends the SMS code (verifyOtp signs in). */
+  register(details: { name: string; mobile: string; email?: string; password: string }): Promise<void>;
   sendRecoveryOtp(mobile: string): Promise<void>;
   verifyOtp(mobile: string, code: string): Promise<AuthSession>;
   resendOtp(mobile: string): Promise<void>;
@@ -23,6 +25,9 @@ export const mockAuthService: AuthService = {
   },
   async sendRecoveryOtp() {
     await simulate('auth.recovery', 500);
+  },
+  async register() {
+    await simulate('auth.register', 700);
   },
   async verifyOtp(mobile, code) {
     await simulate('auth.otp', 600);

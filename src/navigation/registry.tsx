@@ -30,6 +30,7 @@ export const DOCTOR_SCREENS: ScreenDef[] = [
   { id: 'dr-splash', code: '01', title: 'Splash', section: 'dr-onboarding', Component: Auth.SplashScreen, note: 'Same brand, marked “For Doctors”.' },
   { id: 'dr-welcome', code: '02', title: 'Doctor Welcome', section: 'dr-onboarding', Component: Auth.WelcomeScreen, statusTone: 'light', note: 'Positioned to the clinician, not the patient.' },
   { id: 'dr-login', code: '03', title: 'Doctor Login', section: 'dr-onboarding', Component: Auth.LoginScreen, note: 'Council-registered mobile plus a password on new devices.' },
+  { id: 'dr-register', code: '03b', title: 'Doctor Registration', section: 'dr-onboarding', Component: Auth.RegisterScreen, statusTone: 'light', note: 'Self-registration: account, mobile verified by SMS, then the application.' },
   { id: 'dr-otp', code: '04', title: 'OTP Verification', section: 'dr-onboarding', Component: Auth.OtpScreen, note: 'Anti-fraud notice framed around patient-record access.' },
   { id: 'dr-verification', code: '05', title: 'Professional Verification', section: 'dr-onboarding', Component: Auth.VerificationScreen, note: 'The gate: no bookings until documents clear.' },
 

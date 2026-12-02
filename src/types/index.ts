@@ -19,6 +19,15 @@ export interface Patient {
   followUpDue?: boolean;
   /** Live: documents the patient has shared (known once the record is opened). */
   documents?: number;
+  /** Live: those documents, to open (GET doctor/patients/:id/documents/:docId/content). */
+  documentFiles?: PatientDocument[];
+}
+
+export interface PatientDocument {
+  id: number;
+  title: string;
+  kind: string;
+  date: string;
 }
 
 export interface Appointment {
@@ -37,6 +46,8 @@ export interface Appointment {
   clinicRoom?: string;
   /** A patient request that needs accepting before it can be joined. */
   requested?: boolean;
+  /** Live: the call has ended; finish the notes or prescription to complete the visit. */
+  awaitingNotes?: boolean;
 }
 
 export type ReportStatus = 'ready' | 'pending' | 'reviewed';
@@ -59,7 +70,8 @@ export interface ReportResult {
   value: string;
   unit: string;
   range: string;
-  flag: 'normal' | 'borderline' | 'high';
+  /** `unknown`: the server sent a flag this app doesn't know; never shown as normal. */
+  flag: 'normal' | 'borderline' | 'high' | 'low' | 'critical' | 'unknown';
 }
 
 export interface ReportDetail {
@@ -72,6 +84,8 @@ export interface ReportDetail {
   pathologist: string;
   summary: string;
   results: ReportResult[];
+  /** Live: the report's files (primary first), served at doctor/reports/:code/files/:fileId. */
+  files?: { id: number; kind: string | null; primary: boolean }[];
 }
 
 export interface ConsultationHistoryEntry {
@@ -112,11 +126,19 @@ export interface ConsultationDraft {
   savedAt?: string;
 }
 
+/** Telemedicine Practice Guidelines list, as the server derives it from the drug schedule. */
+export type TpgList = 'prohibited' | 'O' | 'A' | 'B';
+
 export interface CatalogMedicine {
   id: string;
   name: string;
   strength: string;
   salts: string[];
+  /** Live: the pharmacy catalogue code (sent as items[].medicineCode). */
+  code?: string;
+  /** Live: drug schedule (otc, H, H1, X, G) and TPG list from the catalogue. */
+  schedule?: string | null;
+  tpgList?: TpgList | null;
   dosage: string;
   frequency: string;
   duration: string;
@@ -133,6 +155,9 @@ export interface AllergyOverride {
 export interface PrescribedMedicine {
   name: string;
   strength: string;
+  /** Live: the catalogue code and composition, kept through the server draft round-trip for the allergy and TPG checks. */
+  medicineCode?: string;
+  generic?: string;
   dosage: string;
   frequency: string;
   duration: string;
@@ -196,7 +221,10 @@ export interface DeclaredDetails {
   name: string;
   regNo: string;
   council: string;
+  /** The main specialization (the title patients see). */
   specialization: string;
+  /** Further specializations; patients find the doctor under each. */
+  additionalSpecializations?: string[];
   qualification: string;
   experience: number;
 }
@@ -226,7 +254,10 @@ export interface DoctorProfile {
   email: string;
   hospital: string;
   clinic: string;
+  /** The street address as entered and edited (live: the server's clinicAddress, without locality, city or PIN). */
   address: string;
+  /** Live: the full address for display (address, locality, city – PIN). Never sent back. */
+  addressLine?: string;
   city: string;
   pin: string;
   clinicPhone: string;
@@ -342,6 +373,8 @@ export interface DoctorNotification {
   screen?: string;
   apptId?: string;
   patientId?: string;
+  /** Live: a lab report the notification is about (opens that report). */
+  reportId?: string;
 }
 
 export interface TicketMessage {

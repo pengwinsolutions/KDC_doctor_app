@@ -2,7 +2,8 @@ import { Btn, Div, P, Span } from '../primitives/index'
 import React from 'react'
 import { KeyboardAvoidingView, Modal as RNModal } from 'react-native'
 import { FrameBox } from './DeviceFrame'
-import { Check, X, Info, AlertTriangle, Loader2 } from '../primitives/icons'
+import { Check, X, Info, AlertTriangle } from '../primitives/icons'
+import { Loader } from './Loader'
 import { DEVICE } from './Screen'
 import { EcgLine } from './Logo'
 
@@ -90,17 +91,11 @@ export function StateBlock({
 
 /* ---------------------------------------------------------------- Loading */
 
+/** A page or panel waiting for its data: the app's Loader, full size, with what's happening. */
 export function LoadingState({ label = 'Loading' }: { label?: string }) {
   return (
     <Div className=" flex-col items-center">
-      <Div className="relative flex-col h-[76px] w-[76px] items-center justify-center">
-        <Span className="absolute inset-0 animate-pulseRing rounded-full bg-brand-600/18" />
-        <Span className="absolute inset-0 animate-pulseRing rounded-full bg-brand-600/18 [animation-delay:.7s]" />
-        <Span className="relative flex-col h-[52px] w-[52px] items-center justify-center rounded-full bg-white shadow-card">
-          <Loader2 className="h-[22px] w-[22px] animate-spinSlow text-brand-600" strokeWidth={2.6} />
-        </Span>
-      </Div>
-      <P className="mt-5 text-body font-medium text-ink-500">{label}</P>
+      <Loader size="lg" label={label} />
     </Div>
   )
 }

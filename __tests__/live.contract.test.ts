@@ -116,14 +116,26 @@ suite('the doctor app on the live backend', () => {
   });
 
   it('a no-show, a cancellation and a reschedule, each decided by the server', async () => {
-    flows.markNoShow(appts.noShow);
+    // The server's rule: a video or audio no-show needs the doctor to have joined the call (and the
+    // patient never to have). So the doctor opens the consultation first; if the call can't be
+    // opened any more, the no-show is refused (409) and the appointment stays as it was.
+    const { api } = require('../src/services/live/http') as typeof import('../src/services/live/http'); // eslint-disable-line @typescript-eslint/no-require-imports
+    const remote = appt(appts.noShow)?.mode !== 'clinic';
+    const joined = !remote || (await api.post(`doctor/consultations/${encodeURIComponent(appts.noShow)}/start`, {}).then(() => true, () => false));
+    if (joined) flows.markNoShow(appts.noShow);
+    else {
+      const refused = await api.post(`doctor/appointments/${encodeURIComponent(appts.noShow)}/no-show`, {}).then(() => null, (e: unknown) => e);
+      expect(refused).toBeInstanceOf(ServiceError);
+      expect((refused as InstanceType<typeof ServiceError>).code).toBe('conflict');
+    }
     flows.cancelAppointment(appts.cancel);
     for (let i = 0; i < 30; i++) {
       await sleep(300);
       await syncAll().catch(() => undefined);
-      if (appt(appts.noShow)?.status === 'no-show' && appt(appts.cancel)?.status === 'cancelled') break;
+      if ((!joined || appt(appts.noShow)?.status === 'no-show') && appt(appts.cancel)?.status === 'cancelled') break;
     }
-    expect(appt(appts.noShow)?.status).toBe('no-show');
+    if (joined) expect(appt(appts.noShow)?.status).toBe('no-show');
+    else expect(appt(appts.noShow)?.status).not.toBe('no-show');
     expect(appt(appts.cancel)?.status).toBe('cancelled');
     // The patient is refunded in full for a doctor's cancellation.
     expect(sql(`select count(*) from refunds r join payment_transactions t on t.id = r.transaction_id where t.purpose_code = '${appts.cancel}'`)).toBe('1');

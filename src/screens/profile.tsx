@@ -1,6 +1,7 @@
 import { Btn, Div, P, Span, SvgBox, SvgG, SvgPath, SvgRect } from '../components/primitives/index'
 import { LIVE } from '../services/config'
 import React from 'react'
+import { mobileInput } from '../utils/mobileInput'
 import {
   Stethoscope,
   IndianRupee,
@@ -14,7 +15,6 @@ import {
   ChevronRight,
   Pencil,
   LogOut,
-  Globe,
   Lock,
   FileCheck,
   FileText,
@@ -30,18 +30,19 @@ import {
   Paperclip,
   Check,
   BellOff,
+  CircleAlert,
 } from '../components/primitives/icons'
 import { Screen, DEVICE, isTablet } from '../components/ui/Screen'
 import { ScreenHeader, HScroll } from '../components/ui/Nav'
 import { Button, IconButton, StickyBar } from '../components/ui/Button'
-import { Field, Input, RadioRow, SearchInput, Toggle } from '../components/ui/Inputs'
+import { Field, Input, SearchInput, Toggle } from '../components/ui/Inputs'
 import { Card, Divider, Group, ListRow, SectionHeader, StatusBadge, FilterChip, KeyValue } from '../components/ui/Display'
 import { Banner, ModalSheet, StateBlock } from '../components/ui/Feedback'
 import { FormInput, FormSelect, FormTextArea, useZodForm } from '../components/ui/Form'
 import { Logo } from '../components/ui/Logo'
 import { DoctorAvatar, DoctorNav, DoctorNotificationCard, MODE, VerifiedDoctorBadge } from '../components/doctor/index'
 import { rupee, supportTopics } from '../mock-data/mock'
-import { ACCOUNT_TYPES, APP_LANGUAGES, EXPERIENCE_OPTIONS, SPECIALIZATIONS, SUB_SPECIALIZATIONS, experienceLabel } from '../mock-data/options'
+import { ACCOUNT_TYPES, EXPERIENCE_OPTIONS, SPECIALIZATIONS, SUB_SPECIALIZATIONS, experienceLabel } from '../mock-data/options'
 import { useNav } from '../navigation/navigation'
 import { Linking } from 'react-native'
 import { useController } from 'react-hook-form'
@@ -49,6 +50,7 @@ import { pickDocument } from '../platform/imagePicker'
 import { useAvailability } from '../store/availability'
 import { useBank } from '../store/bank'
 import { useDoctor } from '../store/doctor'
+import { useEarnings } from '../store/earnings'
 import { saveBankDetails, selectAppointment } from '../store/flows'
 import { useNotifications } from '../store/notifications'
 import { useSession } from '../store/session'
@@ -72,13 +74,15 @@ export function NotificationsScreen() {
   const markAllRead = useNotifications((st) => st.markAllRead)
   const markRead = useNotifications((st) => st.markRead)
   const [filter, setFilter] = React.useState<'All' | NotificationCategory>('All')
-  const groups = ['Today', 'Yesterday', 'This week']
+  // The server also sends 'Earlier' (older than a week).
+  const groups = ['Today', 'Yesterday', 'This week', 'Earlier']
   const allRead = items.every((n) => !n.unread)
   const visible = items.filter((n) => filter === 'All' || n.category === filter)
 
   const openAction = (n: DoctorNotification) => {
     markRead(n.id)
     if (n.apptId) selectAppointment(n.apptId)
+    if (n.reportId) useSelection.getState().select({ reportId: n.reportId })
     if (n.screen) nav.navigate(n.screen)
   }
 
@@ -131,7 +135,7 @@ export function NotificationsScreen() {
               <P className="px-5 pb-2.5 text-caption font-bold uppercase tracking-[.08em] text-ink-400">{g}</P>
               <Div className="gap-2.5 px-5">
                 {groupItems.map((n) => (
-                  <DoctorNotificationCard key={n.id} n={n} onPress={() => markRead(n.id)} onAction={() => openAction(n)} />
+                  <DoctorNotificationCard key={n.id} n={n} onPress={() => openAction(n)} onAction={() => openAction(n)} />
                 ))}
               </Div>
             </Div>
@@ -173,11 +177,11 @@ export function ProfileScreen() {
     { Icon: Bell, label: 'Notifications', sub: 'Push, SMS and email', screen: 'dr-notifications' },
     { Icon: ShieldCheck, label: 'Privacy & security', sub: 'Devices, access log, consent', screen: 'dr-settings' },
     { Icon: LifeBuoy, label: 'Support', sub: 'Chat, call and tickets', screen: 'dr-support' },
-    { Icon: SettingsIcon, label: 'Settings', sub: 'Language, legal, account', screen: 'dr-settings' },
+    { Icon: SettingsIcon, label: 'Settings', sub: 'Notifications, legal, account', screen: 'dr-settings' },
   ]
 
   return (
-    <Screen background="bg-canvas" padTop={false} padBottom={false}>
+    <Screen background="bg-canvas" padTop={false} padBottom={false} statusBackdrop="bg-ink-900">
       <Div className=" h-full overflow-y-auto pb-[112px]">
         {/* Identity */}
         <Div className={`bg-ink-900 ${tablet ? 'px-8 pb-8' : 'px-5 pb-6'}`} style={{ paddingTop: DEVICE.safeTop + (tablet ? 18 : 10) }}>
@@ -445,6 +449,7 @@ function FeeCard({ form, mode }: { form: ReturnType<typeof useZodForm<FeesForm>>
   const { field: fee, fieldState } = useController({ control: form.control, name: mode })
   const { field: enabled } = useController({ control: form.control, name: `${mode}On` as 'videoOn' })
   const amount = Number(fee.value) || 0
+  const commissionPct = useEarnings((st) => st.commissionPct)
   return (
     <Card elevation="tile">
       <Div className="flex-row items-center gap-3">
@@ -473,7 +478,7 @@ function FeeCard({ form, mode }: { form: ReturnType<typeof useZodForm<FeesForm>>
         </Div>
         <Div className="shrink-0 pb-1 text-right">
           <P className="text-caption text-ink-400">You receive</P>
-          <P className="mt-1 text-title-sm tabular-nums text-vital-700">{rupee(netEarning(amount))}</P>
+          <P className="mt-1 text-title-sm tabular-nums text-vital-700">{rupee(netEarning(amount, commissionPct))}</P>
         </Div>
       </Div>
       {fieldState.error && <P className="mt-2 text-caption text-critical-600">{fieldState.error.message}</P>}
@@ -486,6 +491,8 @@ function FeeCard({ form, mode }: { form: ReturnType<typeof useZodForm<FeesForm>>
 }
 
 export function FeesScreen() {
+  // The doctor's own rate (summary.commissionPct): a commission rule can differ from the 12% default.
+  const commissionPct = useEarnings((st) => st.commissionPct)
   const nav = useNav()
   const doctor = useDoctor((st) => st.profile)
   const saveProfile = useDoctor((st) => st.saveProfile)
@@ -525,7 +532,7 @@ export function FeesScreen() {
           tone="brand"
           icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.2} />}
           title="Fees are set by you"
-          body="KDC+ deducts a 12% platform fee. Changes apply to new bookings only."
+          body={`KDC+ deducts a ${commissionPct}% platform fee. Changes apply to new bookings only.`}
         />
 
         {(['video', 'audio', 'clinic'] as Mode[]).map((m) => (
@@ -554,6 +561,37 @@ export function FeesScreen() {
 
 /* ============================================ 38 — Clinic information === */
 
+/**
+ * The week as the clinic screen shows it: days with the same hours run together
+ * ("Monday – Friday"), days off read "Closed". Empty when nothing is set yet.
+ */
+function groupTimings(week: { day: string; on: boolean; sessions: { from: string; to: string }[] }[]): { days: string; hours: string; closed: boolean }[] {
+  if (!week.some((d) => d.on && d.sessions.length)) return []
+  const hoursOf = (d: (typeof week)[number]) => (d.on && d.sessions.length ? d.sessions.map((s) => `${s.from} – ${s.to}`).join(', ') : 'Closed')
+  const out: { first: string; last: string; hours: string }[] = []
+  for (const d of week) {
+    const hours = hoursOf(d)
+    const prev = out[out.length - 1]
+    if (prev && prev.hours === hours) prev.last = d.day
+    else out.push({ first: d.day, last: d.day, hours })
+  }
+  return out.map((g) => ({ days: g.first === g.last ? g.first : `${g.first} – ${g.last}`, hours: g.hours, closed: g.hours === 'Closed' }))
+}
+
+/** Inside a phone field: "7/10" while typing, a tick once it has all 10 digits. */
+function PhoneCount({ value }: { value: string }) {
+  const n = mobileInput(value ?? '').length
+  if (!n) return null
+  if (n === 10) {
+    return (
+      <Span className="flex-col h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-vital-600">
+        <Check className="h-[12px] w-[12px] text-white" strokeWidth={3.4} />
+      </Span>
+    )
+  }
+  return <Span className="shrink-0 text-caption font-semibold tabular-nums text-ink-400">{n}/10</Span>
+}
+
 export function ClinicScreen() {
   const nav = useNav()
   const doctor = useDoctor((st) => st.profile)
@@ -563,10 +601,13 @@ export function ClinicScreen() {
     address: doctor.address,
     city: doctor.city,
     pin: doctor.pin,
-    clinicPhone: doctor.clinicPhone,
+    // Shown as the 10 digits it is saved as (an older +91 or 0-prefixed value is tidied).
+    clinicPhone: mobileInput(doctor.clinicPhone ?? ''),
     acceptsInPerson: doctor.acceptsInPerson,
   })
   const { field: acceptsInPerson } = useController({ control: form.control, name: 'acceptsInPerson' })
+  const week = useAvailability((st) => st.week)
+  const timings = groupTimings(week)
   const save = form.handleSubmit(async (v) => {
     await saveProfile(v)
     showToast('Clinic details saved')
@@ -619,27 +660,58 @@ export function ClinicScreen() {
               <FormInput control={form.control} name="city" label="City" />
               <FormInput control={form.control} name="pin" label="PIN code" inputMode="numeric" />
             </Div>
-            <FormInput control={form.control} name="clinicPhone" label="Clinic contact" />
+            <FormInput
+              control={form.control}
+              name="clinicPhone"
+              label="Clinic contact"
+              required
+              hint="10 digits: a mobile, or a landline with its area code (e.g. 40 2345 6789)."
+              placeholder="10-digit number"
+              inputMode="numeric"
+              keyboardType="number-pad"
+              // Digits only, 10 at most; a pasted +91 or leading 0 is dropped.
+              transform={mobileInput}
+              maxLength={10}
+              prefix={<Span className="border-r border-ink-200 pr-3 font-semibold text-ink-900">+91</Span>}
+              suffix={<PhoneCount value={form.watch('clinicPhone')} />}
+            />
           </Div>
         </Card>
 
+        {/* The doctor's real weekly hours (Availability), the same ones patients book from. */}
         <Card elevation="tile">
-          <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation timings</P>
-          <Div className="gap-2">
-            {[
-              { d: 'Monday – Friday', t: '10:00 AM – 1:00 PM, 5:00 PM – 9:00 PM' },
-              { d: 'Saturday', t: '10:00 AM – 2:00 PM' },
-              { d: 'Sunday', t: 'Closed' },
-            ].map((x) => (
-              <Div key={x.d} className="flex-row items-start gap-3 rounded-[10px] bg-ink-50 px-3.5 py-2.5">
-                <Clock className="mt-[2px] h-[14px] w-[14px] shrink-0 text-ink-400" strokeWidth={2.2} />
-                <Div className="min-w-0 flex-1">
-                  <P className="text-body-sm font-semibold text-ink-900">{x.d}</P>
-                  <P className="mt-0.5 text-caption tabular-nums text-ink-500">{x.t}</P>
-                </Div>
-              </Div>
-            ))}
+          <Div className="mb-2.5 flex-row items-center justify-between">
+            <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation timings</P>
+            <Btn onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })} className="tap flex-row items-center gap-1" accessibilityLabel="Edit consultation timings">
+              <Pencil className="h-[13px] w-[13px] text-brand-600" strokeWidth={2.4} />
+              <Span className="text-body-sm font-bold text-brand-600">Edit timings</Span>
+            </Btn>
           </Div>
+          {timings.length ? (
+            <Div className="gap-2">
+              {timings.map((x) => (
+                <Btn
+                  key={x.days}
+                  onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })}
+                  accessibilityLabel={`${x.days}: ${x.hours}. Edit`}
+                  className={`tap flex-row items-center gap-3 rounded-[10px] px-3.5 py-2.5 ${x.closed ? 'bg-ink-50' : 'bg-brand-50'}`}
+                >
+                  <Clock className={`h-[14px] w-[14px] shrink-0 ${x.closed ? 'text-ink-400' : 'text-brand-600'}`} strokeWidth={2.2} />
+                  <Div className="min-w-0 flex-1 items-start">
+                    <P className="text-left text-body-sm font-semibold text-ink-900">{x.days}</P>
+                    <P className={`mt-0.5 text-left text-caption tabular-nums ${x.closed ? 'text-ink-400' : 'text-ink-600'}`}>{x.hours}</P>
+                  </Div>
+                  <ChevronRight className="h-[16px] w-[16px] shrink-0 text-ink-300" strokeWidth={2.4} />
+                </Btn>
+              ))}
+            </Div>
+          ) : (
+            <Btn onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })} className="tap flex-row items-center gap-3 rounded-[10px] bg-caution-50 px-3.5 py-3">
+              <Clock className="h-[15px] w-[15px] shrink-0 text-caution-600" strokeWidth={2.2} />
+              <P className="flex-1 text-left text-body-sm text-ink-700">No timings yet. Set the days and hours you consult.</P>
+              <ChevronRight className="h-[16px] w-[16px] shrink-0 text-ink-400" strokeWidth={2.4} />
+            </Btn>
+          )}
         </Card>
 
         <Card elevation="tile">
@@ -670,74 +742,85 @@ export function BankScreen() {
   const hasAccount = useBank((st) => st.hasAccount)
   const failure = useBank((st) => st.failure)
   React.useEffect(() => {
-    if (bank.status !== 'verifying') return
-    // The mock ₹1 test credit clears shortly after the new account is saved.
+    if (LIVE || bank.status !== 'verifying') return
+    // Demo only: the account "clears" shortly after it is saved.
     const t = setTimeout(markVerified, 3000)
     return () => clearTimeout(t)
   }, [bank.status, markVerified])
+  const showAccount = !LIVE || hasAccount
+  const state = failure ? 'failed' : bank.status
+  const badge = { verified: { tone: 'success' as const, label: 'Verified' }, verifying: { tone: 'caution' as const, label: 'Being verified' }, failed: { tone: 'critical' as const, label: 'Not verified' } }[state]
+
   return (
     <Screen background="bg-canvas" padBottom={false}>
       <ScreenHeader title="Bank details" />
 
       <Div className="flex-1 gap-3 px-5 pb-[130px] pt-4">
-        {LIVE && !hasAccount ? (
-          <Banner tone="brand" title="No settlement account yet" body="Add the bank account your payouts go to. Our team verifies it before the first payout." />
-        ) : null}
-        {LIVE && failure ? <Banner tone="critical" title="We couldn’t verify this account" body={`${failure} Update your bank details to try again.`} /> : null}
-        {!LIVE || hasAccount ? (
-        <Card elevation="tile">
-          <Div className="mb-3 flex-row items-center justify-between">
-            <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Settlement account</P>
-            <StatusBadge tone={bank.status === 'verified' ? 'success' : 'caution'} dot>
-              {bank.status === 'verified' ? 'Verified' : 'Verifying'}
-            </StatusBadge>
-          </Div>
-          <Div className="flex-row items-center gap-3.5">
-            <Span className="flex-col h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[13px] bg-ink-50">
-              <Landmark className="h-[19px] w-[19px] text-ink-600" strokeWidth={2.1} />
-            </Span>
-            <Div className="min-w-0 flex-1">
-              <P className="truncate text-title-sm text-ink-900">{bank.name}</P>
-              <P className="truncate text-body-sm tabular-nums text-ink-500">{bank.account}</P>
+        {!showAccount ? (
+          <Card elevation="tile">
+            <Div className="items-center px-2 py-4">
+              <Span className="flex-col h-[56px] w-[56px] items-center justify-center rounded-[16px] bg-brand-50">
+                <Landmark className="h-[24px] w-[24px] text-brand-600" strokeWidth={2.1} />
+              </Span>
+              <P className="mt-3 text-center text-title-sm text-ink-900">Add your bank account</P>
+              <P className="mt-1 text-center text-body-sm leading-[19px] text-ink-500">
+                Your consultation earnings are paid into this account. Our finance team verifies it once, usually within 1–2 working days.
+              </P>
             </Div>
-          </Div>
-          <Divider className="my-3.5" />
-          <KeyValue label="Account holder" value={bank.holder} />
-          <KeyValue label="IFSC" value={bank.ifsc} />
-          <KeyValue label="Branch" value={bank.branch} />
-          <KeyValue label="Account type" value={bank.type} />
-        </Card>
-        ) : null}
+          </Card>
+        ) : (
+          <Card elevation="tile">
+            <Div className="mb-3 flex-row items-center justify-between">
+              <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Settlement account</P>
+              <StatusBadge tone={badge.tone} dot>
+                {badge.label}
+              </StatusBadge>
+            </Div>
+            <Div className="flex-row items-center gap-3.5">
+              <Span className="flex-col h-[44px] w-[44px] shrink-0 items-center justify-center rounded-[13px] bg-ink-50">
+                <Landmark className="h-[19px] w-[19px] text-ink-600" strokeWidth={2.1} />
+              </Span>
+              <Div className="min-w-0 flex-1">
+                <P className="truncate text-title-sm text-ink-900">{bank.name || bank.ifsc}</P>
+                <P className="truncate text-body-sm tabular-nums text-ink-500">{bank.account}</P>
+              </Div>
+            </Div>
+            <Divider className="my-3.5" />
+            <KeyValue label="Account holder" value={bank.holder} />
+            <KeyValue label="IFSC" value={bank.ifsc} />
+            {bank.branch ? <KeyValue label="Branch" value={bank.branch} /> : null}
+            <KeyValue label="Account type" value={bank.type} />
+            <KeyValue label="PAN" value={bank.pan} />
+          </Card>
+        )}
 
-        <Banner
-          tone="caution"
-          icon={<Lock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
-          title="Changing this account pauses payouts"
-          body="New account details are verified with a ₹1 test credit. Settlements resume within 2 working days."
-        />
+        {showAccount && state === 'verifying' ? (
+          <Banner
+            tone="caution"
+            icon={<Clock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+            title="Being verified"
+            body="Our finance team checks the account, usually within 1–2 working days. You’ll get a notification, and payouts start once it’s verified."
+          />
+        ) : null}
+        {showAccount && state === 'verified' ? (
+          <Banner tone="success" icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.2} />} title="Payouts go to this account" body="Your earnings are settled here on each payout cycle." />
+        ) : null}
+        {failure ? <Banner tone="critical" title="We couldn’t verify this account" body={`${failure} Please add the account again with the correct details.`} /> : null}
 
         <Card elevation="tile">
-          <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Tax information</P>
-          <KeyValue label="PAN" value={bank.pan} />
-          <KeyValue label="TDS section" value="194J — Professional fees" />
-          <KeyValue label="TDS rate" value="10%" />
-          <Divider className="my-3" />
-          <Btn onPress={() => showToast('Form 16A requested', 'info', 'It will arrive by email shortly.')} className="tap flex-row w-full items-center justify-between text-left">
-            <Span className="flex-row items-center gap-2.5">
-              <FileText className="h-[16px] w-[16px] text-brand-600" strokeWidth={2.1} />
-              <Span className="text-body-lg font-semibold text-brand-600">Download Form 16A</Span>
-            </Span>
-            <ChevronRight className="h-[16px] w-[16px] text-ink-300" />
-          </Btn>
+          <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Tax</P>
+          <KeyValue label="TDS section" value="194J: professional fees" />
+          <KeyValue label="TDS rate" value="10% (with a valid PAN)" />
+          <P className="mt-2 text-caption leading-[17px] text-ink-400">Tax deducted is shown on each payout. Form 16A is issued every quarter by email.</P>
         </Card>
 
         <P className="px-1 text-caption leading-[17px] text-ink-400">
-          Account numbers are masked everywhere in the app and are never shown in full after verification.
+          Bank details are stored encrypted and always shown masked. KDC+ never asks for your password, OTP or card details.
         </P>
       </Div>
 
       <StickyBar>
-        <Button onClick={() => nav.navigate('dr-bank-edit')}>Update Bank Details</Button>
+        <Button onClick={() => nav.navigate('dr-bank-edit')}>{showAccount ? 'Change bank account' : 'Add bank account'}</Button>
       </StickyBar>
     </Screen>
   )
@@ -764,8 +847,6 @@ type SettingsPanel = null | 'password' | 'devices' | 'log' | 'language' | 'deact
 
 export function SettingsScreen() {
   const nav = useNav()
-  const language = useSettings((st) => st.language)
-  const setLanguage = useSettings((st) => st.setLanguage)
   const logout = useSession((st) => st.logout)
   const resetSelection = useSelection((st) => st.reset)
   const [panel, setPanel] = React.useState<SettingsPanel>(null)
@@ -816,23 +897,6 @@ export function SettingsScreen() {
           </Group>
         </Div>
 
-        <Div>
-          <SectionHeader title="Preferences" className="!px-0 pb-2.5" />
-          <Group>
-            <ListRow
-              icon={<Globe className="h-[16px] w-[16px]" strokeWidth={2.1} />}
-              title="Language"
-              onClick={() => setPanel('language')}
-              trailing={
-                <Span className="flex-row items-center gap-2">
-                  <Span className="text-body-sm text-ink-400">{language}</Span>
-                  <ChevronRight className="h-[17px] w-[17px] text-ink-300" />
-                </Span>
-              }
-              last
-            />
-          </Group>
-        </Div>
 
         <Div>
           <SectionHeader title="Legal" className="!px-0 pb-2.5" />
@@ -888,21 +952,6 @@ export function SettingsScreen() {
         </Div>
       </ModalSheet>
 
-      <ModalSheet visible={panel === 'language'} title="Language" onClose={() => setPanel(null)}>
-        <Div className="gap-2 pb-2">
-          {APP_LANGUAGES.map((l) => (
-            <RadioRow
-              key={l}
-              title={l}
-              selected={language === l}
-              onClick={() => {
-                setLanguage(l)
-                setPanel(null)
-              }}
-            />
-          ))}
-        </Div>
-      </ModalSheet>
 
       <ModalSheet
         visible={panel !== null && typeof panel === 'object'}
@@ -1263,124 +1312,144 @@ export function TicketScreen() {
 
 /* ============================================ 39b — Update bank details == */
 
+/** IFSC bank codes the app can name straight away (the server knows the same list). */
+const IFSC_BANKS: Record<string, string> = {
+  SBIN: 'State Bank of India', HDFC: 'HDFC Bank', ICIC: 'ICICI Bank', UTIB: 'Axis Bank', KKBK: 'Kotak Mahindra Bank',
+  PUNB: 'Punjab National Bank', BARB: 'Bank of Baroda', CNRB: 'Canara Bank', UBIN: 'Union Bank of India', IDIB: 'Indian Bank',
+  BKID: 'Bank of India', IOBA: 'Indian Overseas Bank', YESB: 'Yes Bank', INDB: 'IndusInd Bank', IDFB: 'IDFC FIRST Bank',
+  FDRL: 'Federal Bank', MAHB: 'Bank of Maharashtra', CBIN: 'Central Bank of India', UCBA: 'UCO Bank', KARB: 'Karnataka Bank',
+}
+
 export function BankEditScreen() {
   const nav = useNav()
   const bank = useBank((st) => st.bank)
   const hasAccount = useBank((st) => st.hasAccount)
+  const approved = useVerification((st) => st.status === 'approved')
   const form = useZodForm<BankForm>(bankSchema, {
     holder: bank.holder,
     accountNumber: '',
     confirmAccountNumber: '',
     ifsc: '',
-    type: bank.type,
+    type: bank.type || 'Savings',
   })
   const panForm = useZodForm(panSchema, { pan: '' })
-  const [panOpen, setPanOpen] = React.useState(false)
+  const { field: type } = useController({ control: form.control, name: 'type' })
   const [saving, setSaving] = React.useState(false)
   const [submitError, setSubmitError] = React.useState<string | null>(null)
-  const details = React.useRef<BankForm | null>(null)
+  const ifsc = form.watch('ifsc') ?? ''
+  const bankName = ifsc.length >= 4 ? IFSC_BANKS[ifsc.slice(0, 4)] : undefined
 
-  const askForPan = form.handleSubmit((v) => {
-    details.current = v
+  /* One page: account, then PAN; both checked before anything is sent. */
+  const save = async () => {
     setSubmitError(null)
-    setPanOpen(true)
-  })
-
-  const save = panForm.handleSubmit(async ({ pan }) => {
-    if (!details.current) return
-    const { holder, accountNumber, ifsc, type } = details.current
+    const [okBank, okPan] = await Promise.all([form.trigger(), panForm.trigger()])
+    if (!okBank || !okPan) return
+    const { holder, accountNumber, ifsc: code, type: kind } = form.getValues()
     setSaving(true)
     try {
-      const result = await saveBankDetails({ holder, accountNumber, ifsc, type, pan })
-      setPanOpen(false)
-      nav.navigate(result === 'name-mismatch' ? 'dr-st-payout-failed' : 'dr-bank')
+      const result = await saveBankDetails({ holder: holder.trim(), accountNumber, ifsc: code, type: kind, pan: panForm.getValues('pan') })
+      showToast('Bank details submitted', 'success', 'Our finance team will verify them, usually within 1–2 working days.')
+      if (result === 'name-mismatch') nav.navigate('dr-st-payout-failed', { replace: true })
+      // Still registering: back to Home's checklist for the next step.
+      else if (!approved) nav.back()
+      else nav.navigate('dr-bank', { replace: true })
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'Could not save these details. Try again.')
     } finally {
       setSaving(false)
     }
-  })
+  }
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
-      <ScreenHeader title="Update bank details" />
+      <ScreenHeader title={hasAccount ? 'Change bank account' : 'Add bank account'} />
 
       <Div className="flex-1 gap-3 px-5 pb-[130px] pt-4">
-        <Banner
-          tone="caution"
-          icon={<Lock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
-          title="Payouts pause until the new account is verified"
-          body="We send a ₹1 test credit. Settlements resume within 2 working days of it clearing."
-        />
+        {hasAccount && (
+          <Banner
+            tone="caution"
+            icon={<Lock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+            title="Payouts pause until the new account is verified"
+            body="The new account replaces the current one. Our finance team verifies it, usually within 1–2 working days."
+          />
+        )}
 
         <Card elevation="tile">
-          <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">New account</P>
-          <Div className="gap-3">
-            <FormInput control={form.control} name="holder" label="Account holder name" required hint="Must match your PAN exactly." />
-            <FormInput control={form.control} name="accountNumber" label="Account number" required placeholder="Enter account number" inputMode="numeric" transform={digits} />
-            <FormInput control={form.control} name="confirmAccountNumber" label="Re-enter account number" required placeholder="Enter it again" inputMode="numeric" transform={digits} />
-            <FormInput
-              control={form.control}
-              name="ifsc"
-              label="IFSC"
-              required
-              hint="11 characters, e.g. HDFC0001204"
-              placeholder="HDFC0001204"
-              autoCapitalize="characters"
-              transform={(v: string) => v.toUpperCase()}
-            />
-            <FormSelect control={form.control} name="type" label="Account type" options={ACCOUNT_TYPES} />
+          <Div className="mb-3 flex-row items-center gap-2">
+            <Landmark className="h-[15px] w-[15px] text-ink-400" strokeWidth={2.2} />
+            <P className="text-[11px] font-bold uppercase tracking-[.1em] text-ink-500">Bank account</P>
+          </Div>
+          <Div className="gap-3.5">
+            <FormInput control={form.control} name="holder" label="Account holder name" required hint="Exactly as on your bank account and PAN." />
+            <FormInput control={form.control} name="accountNumber" label="Account number" required placeholder="9 to 18 digits" inputMode="numeric" keyboardType="number-pad" maxLength={18} secureTextEntry transform={digits} />
+            <FormInput control={form.control} name="confirmAccountNumber" label="Re-enter account number" required placeholder="Type it again to confirm" inputMode="numeric" keyboardType="number-pad" maxLength={18} transform={digits} />
+            <Div>
+              <FormInput
+                control={form.control}
+                name="ifsc"
+                label="IFSC"
+                required
+                hint="11 characters, on your cheque book or passbook, e.g. HDFC0001204"
+                placeholder="HDFC0001204"
+                autoCapitalize="characters"
+                maxLength={11}
+                transform={(v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '')}
+              />
+              {bankName ? (
+                <Div className="mt-1.5 flex-row items-center gap-1.5">
+                  <Check className="h-[13px] w-[13px] text-vital-600" strokeWidth={3} />
+                  <P className="text-caption font-semibold text-vital-700">{bankName}</P>
+                </Div>
+              ) : null}
+            </Div>
+            <Div>
+              <P className="mb-2 text-body-sm font-semibold text-ink-600">Account type</P>
+              <Div className="flex-row gap-2">
+                {ACCOUNT_TYPES.map((t) => (
+                  <Btn
+                    key={t}
+                    onPress={() => type.onChange(t)}
+                    accessibilityLabel={`${t} account${type.value === t ? ', selected' : ''}`}
+                    className={`tap h-[44px] flex-1 items-center justify-center rounded-ctl ${type.value === t ? 'bg-brand-600' : 'bg-white ring-1 ring-inset ring-ink-200'}`}
+                  >
+                    <Span className={`text-body-sm font-bold ${type.value === t ? 'text-white' : 'text-ink-700'}`}>{t}</Span>
+                  </Btn>
+                ))}
+              </Div>
+            </Div>
           </Div>
         </Card>
 
-        {hasAccount && <Card elevation="tile">
-          <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Replacing</P>
-          <Div className="flex-row items-center gap-3.5">
-            <Span className="flex-col h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-ink-50">
-              <Landmark className="h-[17px] w-[17px] text-ink-500" strokeWidth={2.1} />
-            </Span>
-            <Div className="min-w-0 flex-1">
-              <P className="truncate text-body-lg font-semibold text-ink-900">{bank.name}</P>
-              <P className="truncate text-body-sm tabular-nums text-ink-500">{bank.account}</P>
-            </Div>
-            <StatusBadge tone="neutral">Current</StatusBadge>
+        <Card elevation="tile">
+          <Div className="mb-3 flex-row items-center gap-2">
+            <FileText className="h-[15px] w-[15px] text-ink-400" strokeWidth={2.2} />
+            <P className="text-[11px] font-bold uppercase tracking-[.1em] text-ink-500">Tax (PAN)</P>
           </Div>
-        </Card>}
-
-        <P className="px-1 text-caption leading-[17px] text-ink-400">
-          Bank details are stored encrypted and shown masked everywhere in the app. KDC+ support can never see the
-          full account number.
-        </P>
-      </Div>
-
-      <StickyBar>
-        <Button onClick={askForPan}>Verify &amp; save</Button>
-      </StickyBar>
-
-      <ModalSheet
-        visible={panOpen}
-        title="Confirm your PAN"
-        subtitle="Used to match this account for TDS under Section 194J"
-        onClose={() => setPanOpen(false)}
-        footer={
-          <Button onClick={save} loading={saving}>
-            Confirm and verify
-          </Button>
-        }
-      >
-        <Div className="gap-2 pb-2">
           <FormInput
             control={panForm.control}
             name="pan"
             label="PAN"
             required
+            hint="For TDS under Section 194J. The name on it must match the account holder."
             placeholder="ABCDE1234F"
             autoCapitalize="characters"
-            transform={(v: string) => v.toUpperCase()}
+            maxLength={10}
+            transform={(v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '')}
           />
-          {submitError && <P className="text-caption text-critical-600">{submitError}</P>}
-        </Div>
-      </ModalSheet>
+        </Card>
+
+        {submitError && <Banner tone="critical" icon={<CircleAlert className="h-[16px] w-[16px]" strokeWidth={2.2} />} title="Couldn’t save" body={submitError} />}
+
+        <P className="px-1 text-caption leading-[17px] text-ink-400">
+          Bank details are stored encrypted and always shown masked. KDC+ never asks for your password, OTP or card details.
+        </P>
+      </Div>
+
+      <StickyBar>
+        <Button onClick={() => void save()} loading={saving} icon={<ShieldCheck className="h-[17px] w-[17px]" strokeWidth={2.3} />}>
+          Submit for verification
+        </Button>
+      </StickyBar>
     </Screen>
   )
 }

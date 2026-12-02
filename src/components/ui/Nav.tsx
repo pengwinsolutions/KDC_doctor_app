@@ -2,7 +2,11 @@ import { Btn, Div, P, Span } from '../primitives/index'
 import React, { useContext } from 'react'
 import { ChevronLeft, Home, Stethoscope, CalendarDays, Package, User } from '../primitives/icons'
 import { useNav, type TabId } from '../../navigation/navigation'
+import { useHardwareBack } from '../../hooks/useHardwareBack'
 import { DEVICE, DirectStickyHeader, InTabs, tabBarInset } from './Screen'
+
+/** The 38pt back button reaches the 44pt minimum touch target. */
+const BACK_HIT_SLOP = 3
 
 /**
  * iOS-style navigation bar. Pinned below the Dynamic Island, translucent on
@@ -33,6 +37,8 @@ export function ScreenHeader({
   const nav = useNav()
   const dark = tone === 'dark'
   const direct = useContext(DirectStickyHeader)
+  // A screen-specific back (e.g. a step back inside the screen) also runs on Android's back.
+  useHardwareBack(onBack)
   const handleBack = onBack ?? (() => (backTo ? nav.navigate(backTo) : nav.back()))
   return (
     <Div
@@ -44,6 +50,8 @@ export function ScreenHeader({
       <Div className="relative flex-row h-[50px] items-center px-2">
         <Btn
           onPress={handleBack}
+          accessibilityLabel="Back"
+          hitSlop={BACK_HIT_SLOP}
           className={`tap flex-col h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full ${
             transparent ? 'bg-white/88 shadow-tile ' : ''
           }`}
@@ -77,11 +85,14 @@ export function LargeHeader({
   right?: React.ReactNode
 }) {
   const nav = useNav()
+  useHardwareBack(onBack)
   return (
     <Div className="bg-white px-5 pb-4" style={{ marginTop: -DEVICE.safeTop, paddingTop: DEVICE.safeTop }}>
       <Div className="flex-row h-[50px] items-center justify-between">
         <Btn
           onPress={onBack ?? nav.back}
+          accessibilityLabel="Back"
+          hitSlop={BACK_HIT_SLOP}
           className="tap -ml-2 flex-col h-[38px] w-[38px] items-center justify-center rounded-full"
         >
           <ChevronLeft className="h-[23px] w-[23px] text-ink-800" strokeWidth={2.4} />
@@ -117,7 +128,7 @@ export function BottomNav({ active }: { active: TabId }) {
 export function BottomNavBar({ active, onSelect }: { active: TabId; onSelect: (t: (typeof TABS)[number]) => void }) {
   return (
     <Div
-      className="absolute inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white/94 "
+      className="absolute inset-x-0 bottom-0 z-40 border-t border-ink-100 bg-white shadow-sheet"
       style={{ paddingBottom: tabBarInset() }}
     >
       <Div className="flex-row items-start justify-around px-1 pt-2">

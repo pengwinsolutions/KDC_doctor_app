@@ -15,6 +15,9 @@ export const NO_FILTERS: ApptFilters = { modes: [], visit: 'all' };
 export const EARLIER_COMPLETED = LIVE ? 0 : 4;
 
 export const isToday = (a: Pick<Appointment, 'dateKey'>) => a.dateKey === TODAY_KEY;
+/** Live: from an earlier day and never closed (the server's `scope=open`): it stays on today's list until finished. */
+export const isOpenFromEarlier = (a: Pick<Appointment, 'dateKey' | 'status'>) =>
+  LIVE && a.dateKey < TODAY_KEY && (a.status === 'upcoming' || a.status === 'waiting' || a.status === 'in-progress');
 const byTime = (a: Appointment, b: Appointment) => minutesOf(a.time) - minutesOf(b.time);
 const byDateThenTime = (a: Appointment, b: Appointment) => a.dateKey.localeCompare(b.dateKey) || byTime(a, b);
 
@@ -41,7 +44,7 @@ export function appointmentsForTab(appts: Appointment[], tab: ApptTab, f: ApptFi
   const list = applyFilters(appts, f);
   switch (tab) {
     case 'today':
-      return list.filter(isToday).sort(byTime);
+      return list.filter((a) => isToday(a) || isOpenFromEarlier(a)).sort(byDateThenTime);
     case 'upcoming':
       return list.filter((a) => a.dateKey > TODAY_KEY && a.status === 'upcoming').sort(byDateThenTime);
     case 'completed':

@@ -8,3 +8,7 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Consultation calls (VideoSDK). Both lines: -keep alone fails R8 with a missing-class error.
+-keep class videosdk.org.** { *; }
+-dontwarn videosdk.org.**

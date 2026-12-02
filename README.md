@@ -45,7 +45,7 @@ How live builds behave, by design (the backend's rules from Phases 5–8):
   - Duty, running late, reschedules, no-shows, cancellations (a full refund to the patient) and blocks all happen on the server.
   - A block cancels the appointments inside it.
   - No-show is accepted only some minutes after the start (Settings).
-- **Consultations:** starting, notes and ending are recorded on the server. **There's no video or audio yet:** the provider (decision D5) isn't chosen, so the call screens have no media.
+- **Consultations:** starting, notes and ending are recorded on the server. Calls use VideoSDK (`@videosdk.live/react-native-sdk`, `src/call/CallRoom.tsx`) with the credentials the start call returns; an audio consultation joins with the camera off and offers no camera toggle. Without VideoSDK credentials (none configured, or another provider) the call screens say video isn't connected and notes and prescribing still work.
 - **Prescriptions:**
   - The app's allergy check runs, and the server runs its own. Issuing completes the consultation.
   - Every prescription belongs to a consultation, so prescribing from a patient's profile asks the doctor to open the appointment first.

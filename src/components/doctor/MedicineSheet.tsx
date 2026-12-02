@@ -7,9 +7,9 @@ import { FieldError, FormSelect, FormTextArea, useZodForm } from '../ui/Form'
 import { Checkbox, SearchInput } from '../ui/Inputs'
 import { StatusBadge } from '../ui/Display'
 import { checkAllergies } from '../../domain/allergy'
-import { DOSAGE_OPTIONS, DURATION_OPTIONS, FOOD_OPTIONS, FREQUENCY_OPTIONS, searchMedicines, toPrescribed, useMedicineSearch } from '../../domain/medicines'
+import { DOSAGE_OPTIONS, DURATION_OPTIONS, FOOD_OPTIONS, FREQUENCY_OPTIONS, saltsOf, searchMedicines, toPrescribed, tpgBlock, tpgLabel, useMedicineSearch } from '../../domain/medicines'
 import { MEDICINE_CATALOG } from '../../mock-data/medicines'
-import type { AllergyConflict, CatalogMedicine, PrescribedMedicine } from '../../types'
+import type { AllergyConflict, CatalogMedicine, Mode, PrescribedMedicine } from '../../types'
 import { allergyOverrideSchema, medicineSchema, type MedicineForm } from '../../validation/schemas'
 import { useController, type Control } from 'react-hook-form'
 
@@ -26,11 +26,14 @@ export function MedicineSheet({
   allergies,
   onSave,
   onClose,
+  consult,
 }: {
   initial?: CatalogMedicine
   editing?: PrescribedMedicine
   allergies: string[]
   onSave: (medicine: PrescribedMedicine) => void
+  /** The consult's mode and follow-up, for the Telemedicine Practice Guidelines lists. */
+  consult?: { mode: Mode; isFollowUp: boolean }
   onClose: () => void
 }) {
   // Live: search results arrive later; re-render when they do.
@@ -54,7 +57,7 @@ export function MedicineSheet({
   const details = editing ?? (selected ? toPrescribed(selected) : undefined)
   const contents = selected ?? (editing ? MEDICINE_CATALOG.find((m) => m.name === editing.name) : undefined)
   const conflicts = details
-    ? checkAllergies({ name: details.name, strength: details.strength, salts: contents?.salts }, allergies)
+    ? checkAllergies({ name: details.name, strength: details.strength, salts: contents?.salts ?? saltsOf(details) }, allergies)
     : []
 
   const choose = (m: CatalogMedicine) => {
@@ -84,17 +87,24 @@ export function MedicineSheet({
           {results.length === 0 && <P className="py-4 text-center text-body text-ink-400">No medicines match.</P>}
           {results.map((m) => {
             const risk = checkAllergies(m, allergies).length > 0
+            const blocked = tpgBlock(m, consult)
+            const label = tpgLabel(m)
             return (
               <Btn
                 key={m.id}
-                onPress={() => choose(m)}
-                className="tap flex-row w-full items-center gap-3 rounded-tile bg-ink-50 px-3.5 py-3 text-left"
+                disabled={Boolean(blocked)}
+                accessibilityLabel={blocked ? `${m.name}: ${blocked}` : undefined}
+                onPress={() => {
+                  if (!blocked) choose(m)
+                }}
+                className={`${blocked ? 'opacity-60' : 'tap'} flex-row w-full items-center gap-3 rounded-tile bg-ink-50 px-3.5 py-3 text-left`}
               >
                 <Div className="min-w-0 flex-1">
                   <P className="truncate text-body-lg font-semibold text-ink-900">{m.name}</P>
-                  <P className="truncate text-caption text-ink-500">{m.strength}</P>
+                  <P className="truncate text-caption text-ink-500">{[m.strength, label].filter(Boolean).join(' · ')}</P>
+                  {blocked && <P className="truncate text-caption font-semibold text-critical-700">{blocked}</P>}
                 </Div>
-                {risk ? <StatusBadge tone="critical">Allergy</StatusBadge> : <ChevronRight className="h-[16px] w-[16px] text-ink-300" />}
+                {blocked ? <StatusBadge tone="critical">Not allowed</StatusBadge> : risk ? <StatusBadge tone="critical">Allergy</StatusBadge> : <ChevronRight className="h-[16px] w-[16px] text-ink-300" />}
               </Btn>
             )
           })}

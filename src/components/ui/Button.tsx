@@ -2,7 +2,8 @@ import { Btn, Div, Span } from '../primitives/index'
 import React from 'react'
 import { Keyboard, Platform } from 'react-native'
 import { footerInset } from './Screen'
-import { Loader2 } from '../primitives/icons'
+import { Loader } from './Loader'
+import { colors } from '../primitives/tokens'
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'text' | 'danger' | 'success' | 'onDark' | 'light'
 type Size = 'lg' | 'md' | 'sm'
@@ -20,6 +21,9 @@ const variants: Record<Variant, string> = {
   onDark: 'bg-white/14 text-white ring-1 ring-inset  ring-white/22  active:bg-white/22',
   light: 'bg-white text-ink-900 shadow-[0_8px_24px_-10px_rgba(0,0,0,.6)] active:bg-ink-50',
 }
+
+/** Variants with a filled background: their loader is white. */
+const ON_FILLED = new Set<Variant>(['primary', 'danger', 'success', 'onDark'])
 
 const sizes: Record<Size, string> = {
   lg: 'h-[54px] rounded-ctl px-6 text-body-lg',
@@ -54,7 +58,7 @@ export function Button({
       {...rest}
     >
       {loading ? (
-        <Loader2 className="h-[18px] w-[18px] animate-spinSlow" />
+        <Loader size="sm" color={ON_FILLED.has(variant) ? '#FFFFFF' : colors['brand-600']} />
       ) : (
         <>
           {icon}
@@ -119,7 +123,7 @@ function useKeyboardHeight(enabled: boolean) {
 export function StickyBar({
   children,
   className = '',
-  blur = true,
+  blur: _blur = true,
   aboveKeyboard = false,
 }: {
   children: React.ReactNode
@@ -132,7 +136,8 @@ export function StickyBar({
   return (
     <Div
       className={`absolute inset-x-0 bottom-0 z-30 border-t border-ink-100 px-5 pt-3.5 ${
-        blur ? 'bg-white/92 ' : 'bg-white'
+        // Solid: React Native has no backdrop blur, so a see-through bar shows the page behind it.
+        'bg-white'
       } ${className}`}
       style={keyboard ? { bottom: keyboard, paddingBottom: 14 } : { paddingBottom: footerInset() }}
     >

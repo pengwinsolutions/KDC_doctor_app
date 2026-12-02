@@ -19,7 +19,8 @@ import { Button, StickyBar } from '../components/ui/Button'
 import { SearchInput } from '../components/ui/Inputs'
 import { Card, Divider, FilterChip, MetaChip, SectionHeader, StatusBadge, KeyValue } from '../components/ui/Display'
 import { DoctorNav, MODE, PatientAvatar, PatientCard, PatientMeta, ReportCard } from '../components/doctor/index'
-import { StateBlock } from '../components/ui/Feedback'
+import { ModalSheet, StateBlock } from '../components/ui/Feedback'
+import { Loader } from '../components/ui/Loader'
 import { useNav } from '../navigation/navigation'
 import { useCurrentPatient } from '../store/context'
 import { openPrescriptionForPatient, selectPatient } from '../store/flows'
@@ -29,7 +30,8 @@ import { useSelection } from '../store/selection'
 import { showToast } from '../store/toast'
 import { LIVE } from '../services/config'
 import { ServiceError } from '../services/mock'
-import { loadPatient } from '../services/live/sync-records'
+import { loadPatient, patientDocumentPath } from '../services/live/sync-records'
+import { openFile } from '../store/fileViewer'
 import type { Report } from '../types'
 
 /* ================================================== 15 — Patient list ==== */
@@ -130,8 +132,11 @@ export function PatientProfileScreen() {
     { label: 'Consultation history', sub: `${p.consults} consultations`, Icon: Clock, screen: 'dr-patient-history' },
     { label: 'Prescriptions', sub: `${rxCount} issued by you`, Icon: FileText, screen: 'dr-patient-rx' },
     { label: 'Diagnostic reports', sub: `${patientReports.length} reports · ${patientReports.filter((r) => r.status === 'pending').length} awaiting`, Icon: FlaskConical, screen: 'dr-reports' },
-    { label: 'Documents', sub: LIVE ? `${p.documents ?? 0} uploaded by patient` : '2 uploaded by patient', Icon: FolderOpen, screen: 'dr-reports' },
+    { label: 'Documents', sub: LIVE ? `${p.documents ?? 0} uploaded by patient` : '2 uploaded by patient', Icon: FolderOpen, screen: LIVE ? '' : 'dr-reports' },
   ]
+  // Live: the patient's own uploads, each opened in the file viewer (every read is logged on the server).
+  const [docsOpen, setDocsOpen] = React.useState(false)
+  const openSection = (screen: string) => (screen ? nav.navigate(screen) : setDocsOpen(true))
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
@@ -198,7 +203,7 @@ export function PatientProfileScreen() {
             {sections.map((s, i, arr) => (
               <Btn
                 key={s.label}
-                onPress={() => nav.navigate(s.screen)}
+                onPress={() => openSection(s.screen)}
                 className={`tap flex-row w-full items-center gap-3.5 px-4 py-3.5 text-left ${i < arr.length - 1 ? 'border-b-[0.5px] border-ink-900/10' : ''}`}
               >
                 <Span className="flex-col h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-brand-50">
@@ -257,6 +262,36 @@ export function PatientProfileScreen() {
           </Button>
         </Div>
       </StickyBar>
+
+      <ModalSheet visible={docsOpen} title="Documents" subtitle={`Uploaded by ${p.name.split(' ')[0] || 'the patient'}`} onClose={() => setDocsOpen(false)}>
+        <Div className="gap-2 pb-2">
+          {(p.documentFiles ?? []).length === 0 && access === 'loading' ? (
+            <Div className="items-center py-5">
+              <Loader size="md" />
+            </Div>
+          ) : (p.documentFiles ?? []).length === 0 ? (
+            <P className="py-4 text-center text-body text-ink-500">No documents uploaded.</P>
+          ) : (
+            (p.documentFiles ?? []).map((d) => (
+              <Btn
+                key={d.id}
+                onPress={() => {
+                  setDocsOpen(false)
+                  void openFile(patientDocumentPath(p.id, d.id), d.title)
+                }}
+                className="tap flex-row w-full items-center gap-3 rounded-tile bg-ink-50 px-3.5 py-3 text-left"
+              >
+                <FileText className="h-[16px] w-[16px] shrink-0 text-brand-600" strokeWidth={2.1} />
+                <Span className="min-w-0 flex-1">
+                  <Span className="block truncate text-body-lg text-ink-900">{d.title}</Span>
+                  <Span className="block truncate text-caption text-ink-400">{[d.kind, d.date].filter(Boolean).join(' · ')}</Span>
+                </Span>
+                <ChevronRight className="h-[17px] w-[17px] shrink-0 text-ink-300" />
+              </Btn>
+            ))
+          )}
+        </Div>
+      </ModalSheet>
     </Screen>
   )
 }

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { ToastHost } from './src/components/ui/ToastHost';
 import { PushBannerHost } from './src/components/ui/PushBanner';
+import { FileViewerHost } from './src/components/ui/FileViewer';
 import { DeviceFrame } from './src/components/ui/DeviceFrame';
 
 
@@ -20,6 +21,7 @@ export default function App() {
             <RootNavigator />
             <ToastHost />
             <PushBannerHost />
+            <FileViewerHost />
           </DeviceFrame>
         </QueryClientProvider>
       </SafeAreaProvider>

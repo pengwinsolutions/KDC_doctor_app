@@ -17,9 +17,15 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 jest.mock('react-native-worklets', () => ({}));
-// LiveKit needs WebRTC native modules: tests use the controllable stand-in in test-support/livekit.tsx.
-jest.mock('@livekit/react-native', () => require('./test-support/livekit').reactNative);
-jest.mock('livekit-client', () => require('./test-support/livekit').client);
+// Native-only modules: NetInfo's own Jest mock (online), and the loader drawn as a plain View.
+jest.mock('@react-native-community/netinfo', () => require('@react-native-community/netinfo/jest/netinfo-mock.js'));
+jest.mock('react-native-loader-kit', () => {
+  const { View } = require('react-native');
+  const LoaderKitView = (props) => require('react').createElement(View, { ...props, testID: 'loader-kit' });
+  return { __esModule: true, default: LoaderKitView, LoaderKitView };
+});
+// VideoSDK needs its native modules: tests use the controllable stand-in in test-support/videosdk.tsx.
+jest.mock('@videosdk.live/react-native-sdk', () => require('./test-support/videosdk').sdk);
 jest.mock('react-native-image-picker', () => ({ launchImageLibrary: jest.fn(), launchCamera: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('react-native-nitro-modules', () => ({ NitroModules: {} }));

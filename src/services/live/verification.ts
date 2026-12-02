@@ -27,11 +27,14 @@ export const liveVerificationService: VerificationService = {
     if (!council) throw new ServiceError('invalid', 'Choose your medical council from the list.', 'council');
     const specialty = specialties.find((s) => same(s.name, details.specialization) || same(s.practitionerTitle, details.specialization));
     if (!specialty) throw new ServiceError('invalid', 'Choose your specialization from the list.', 'specialization');
+    const additional = (details.additionalSpecializations ?? []).map((name) => specialties.find((s) => same(s.name, name)));
+    if (additional.some((s) => !s)) throw new ServiceError('invalid', 'One of the specializations is no longer offered. Choose again.', 'specialization');
     await api.put('doctor/verification/declaration', {
       name: details.name.trim(),
       regNo: details.regNo.trim(),
       councilId: council.id,
       primarySpecialtyId: specialty.id,
+      additionalSpecialtyIds: additional.map((s) => s!.id).filter((id) => id !== specialty.id),
       qualification: details.qualification.trim(),
       experienceYears: details.experience,
     });

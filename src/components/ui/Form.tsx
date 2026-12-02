@@ -6,7 +6,8 @@ import { P } from '../primitives/index'
 import { Field, Input, SelectField, TextArea } from './Inputs'
 
 export function useZodForm<T extends FieldValues>(schema: z.ZodType<T, any>, defaultValues: T) {
-  return useForm<T>({ resolver: zodResolver(schema as any) as Resolver<T>, defaultValues: defaultValues as DefaultValues<T> })
+  // Errors show once a field is left (or on submit), then update live while it is corrected.
+  return useForm<T>({ resolver: zodResolver(schema as any) as Resolver<T>, defaultValues: defaultValues as DefaultValues<T>, mode: 'onTouched' })
 }
 
 interface BaseProps<T extends FieldValues> {

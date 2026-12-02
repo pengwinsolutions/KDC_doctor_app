@@ -25,12 +25,13 @@ import { MODE, PatientAvatar, PatientMeta, DoctorAvatar } from '../components/do
 import { rupee } from '../mock-data/mock'
 import { useNav } from '../navigation/navigation'
 import { Share } from 'react-native'
+import { useHardwareBack } from '../hooks/useHardwareBack'
 import { z } from 'zod'
 import { useController } from 'react-hook-form'
 import { MedicineSheet } from '../components/doctor/MedicineSheet'
 import { FieldError, FormInput, useZodForm } from '../components/ui/Form'
 import { unresolvedForMedicine } from '../domain/allergy'
-import { resolveRecentChip, searchMedicines, useMedicineSearch } from '../domain/medicines'
+import { resolveRecentChip, searchMedicines, tpgBlock, tpgLabel, useMedicineSearch } from '../domain/medicines'
 import { useAppointments } from '../store/appointments'
 import { useConsultation } from '../store/consultation'
 import { useCurrentRxKey } from '../store/context'
@@ -80,6 +81,9 @@ export function CreatePrescriptionScreen() {
   const investigationForm = useZodForm(entrySchema, { value: '' })
   // Live: medicine search answers arrive asynchronously; re-render when they do.
   useMedicineSearch((s) => s.version)
+  // The consult's mode and follow-up decide which TPG lists can be prescribed.
+  const appt = useAppointments((st) => st.appointments.find((a) => a.id === rx?.apptId))
+  const consult = appt ? { mode: appt.mode, isFollowUp: appt.isFollowUp } : undefined
   // Live: the medicines this doctor prescribed most recently; the demo keeps the blueprint's.
   const docs = usePrescriptions((st) => st.docs)
   const recent = React.useMemo(
@@ -98,7 +102,8 @@ export function CreatePrescriptionScreen() {
 
   const addFromChip = (label: string) => {
     const catalog = resolveRecentChip(label)
-    if (catalog) setEditor({ catalog })
+    if (catalog && tpgBlock(catalog, consult)) showToast(`${catalog.name}: ${tpgBlock(catalog, consult)}`, 'critical')
+    else if (catalog) setEditor({ catalog })
     // Live: a medicine the catalogue on the phone doesn't know yet is looked up on the server.
     else if (LIVE) setQuery(label)
   }
@@ -218,22 +223,30 @@ export function CreatePrescriptionScreen() {
             <SearchInput placeholder="Search medicine by brand or salt" value={query} onChange={setQuery} />
             {results.length > 0 && (
               <Div className="mt-2 overflow-hidden rounded-[11px] border border-ink-100">
-                {results.map((m) => (
-                  <Btn
-                    key={m.id}
-                    onPress={() => {
-                      setQuery('')
-                      setEditor({ catalog: m })
-                    }}
-                    className="tap flex-row w-full items-center gap-2 border-b-[0.5px] border-ink-900/10 bg-white px-3 py-2.5 text-left"
-                  >
-                    <Div className="min-w-0 flex-1">
-                      <P className="truncate text-body font-semibold text-ink-900">{m.name}</P>
-                      <P className="truncate text-caption text-ink-500">{m.strength}</P>
-                    </Div>
-                    <Plus className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.6} />
-                  </Btn>
-                ))}
+                {results.map((m) => {
+                  const blocked = tpgBlock(m, consult)
+                  const label = tpgLabel(m)
+                  return (
+                    <Btn
+                      key={m.id}
+                      disabled={Boolean(blocked)}
+                      accessibilityLabel={blocked ? `${m.name}: ${blocked}` : undefined}
+                      onPress={() => {
+                        if (blocked) return
+                        setQuery('')
+                        setEditor({ catalog: m })
+                      }}
+                      className={`${blocked ? 'opacity-60' : 'tap'} flex-row w-full items-center gap-2 border-b-[0.5px] border-ink-900/10 bg-white px-3 py-2.5 text-left`}
+                    >
+                      <Div className="min-w-0 flex-1">
+                        <P className="truncate text-body font-semibold text-ink-900">{m.name}</P>
+                        <P className="truncate text-caption text-ink-500">{[m.strength, label].filter(Boolean).join(' · ')}</P>
+                        {blocked && <P className="truncate text-caption font-semibold text-critical-700">{blocked}</P>}
+                      </Div>
+                      {blocked ? <StatusBadge tone="critical">Not allowed</StatusBadge> : <Plus className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.6} />}
+                    </Btn>
+                  )
+                })}
               </Div>
             )}
             {recent.length > 0 && <Div className="mt-2.5 flex-row flex-wrap gap-1.5">
@@ -345,6 +358,7 @@ export function CreatePrescriptionScreen() {
           initial={editor.catalog}
           editing={editor.medicine}
           allergies={patient.allergies}
+          consult={consult}
           onSave={(m) => {
             saveMedicine(key, m, editor.index)
             setEditor(null)
@@ -863,6 +877,12 @@ export function ConsultCompleteScreen() {
   const clearActive = useConsultation((st) => st.clearActive)
   // Live: the consultation's fee settles with the next payout cycle.
   const nextPayout = useEarnings((st) => st.payout.nextPayout.date)
+  // The consultation is closed: Android back goes to the dashboard, as the button does, not
+  // back through the follow-up and prescription screens.
+  useHardwareBack(() => {
+    clearActive()
+    nav.resetTo('dr-home', 'home')
+  })
   if (!rx) return <Screen background="bg-white" padBottom={false}><Div /></Screen>
 
   const appt = appointments.find((a) => a.id === rx.apptId)

@@ -1,8 +1,10 @@
 import {
   allergyOverrideSchema, bankSchema, blockTimeSchema, bloodPressure, clinicSchema, declaredSchema, feesSchema, followUpSchema,
   loginSchema, netEarning, notesDraftSchema, notesFinalSchema, otpSchema, panSchema, passwordSchema, profileSetupSchema,
-  qualificationSchema, scheduleSchema, vitalsSchema,
+  qualificationSchema, registerSchema, scheduleSchema, vitalsSchema,
 } from '../src/validation/schemas';
+import { tidyDoctorName } from '../src/utils/name';
+import { toProfile } from '../src/services/live/sync-account';
 
 const ok = (schema: any, v: any) => schema.safeParse(v).success;
 
@@ -15,6 +17,8 @@ describe('login and OTP', () => {
     expect(ok(loginSchema, { mobile: '98490', password: 'Kdc@doctor' })).toBe(false);
     expect(ok(loginSchema, { mobile: '984901120412', password: 'Kdc@doctor' })).toBe(false);
     expect(ok(loginSchema, { mobile: '98490abcde', password: 'Kdc@doctor' })).toBe(false);
+    // Indian mobiles start with 6–9, as the server checks.
+    expect(ok(loginSchema, { mobile: '5849011204', password: 'Kdc@doctor' })).toBe(false);
   });
   it('requires an 8-character password', () => {
     expect(ok(loginSchema, { mobile: '9849011204', password: 'short' })).toBe(false);
@@ -110,6 +114,7 @@ describe('bank and money', () => {
   it('computes net earnings after the 12% fee', () => {
     expect(netEarning(800)).toBe(704);
     expect(netEarning(1000)).toBe(880);
+    expect(netEarning(1000, 15)).toBe(850); // the doctor's own rate (a commission rule)
   });
   it('validates a fee only when the mode is enabled', () => {
     const f = { video: '50', audio: '600', clinic: '1000', videoOn: true, audioOn: true, clinicOn: true, freeFollowUp: true };
@@ -121,5 +126,48 @@ describe('bank and money', () => {
     expect(ok(clinicSchema, { clinic: 'Apollo', address: 'Road 72', city: 'Hyderabad', pin: '50003', clinicPhone: '+91 40 2360 7777', acceptsInPerson: true })).toBe(false);
     expect(ok(passwordSchema, { current: 'oldpassword', next: 'newpassword', confirm: 'different1' })).toBe(false);
     expect(ok(passwordSchema, { current: 'oldpassword', next: 'newpassword', confirm: 'newpassword' })).toBe(true);
+  });
+});
+
+describe('doctor names', () => {
+  it('tidies the Dr. title and capitalises each word', () => {
+    expect(tidyDoctorName('Dr.ram')).toBe('Dr. Ram');
+    expect(tidyDoctorName('dr  ram   kumar ')).toBe('Dr. Ram Kumar');
+    expect(tidyDoctorName('DR.Ananya Rao')).toBe('Dr. Ananya Rao');
+    expect(tidyDoctorName('Dr. Ananya McKenzie')).toBe('Dr. Ananya McKenzie');
+  });
+  it('leaves names that only start with "Dr" and untitled names alone', () => {
+    expect(tidyDoctorName('Drishti Rao')).toBe('Drishti Rao');
+    expect(tidyDoctorName('ananya rao')).toBe('Ananya Rao');
+  });
+  it('saves the tidied name and refuses a bare title', () => {
+    const base = { mobile: '9849011204', email: '', password: 'Kdc@doctor1', confirm: 'Kdc@doctor1', agree: true };
+    const parsed = registerSchema.safeParse({ ...base, name: 'Dr.ram' });
+    expect(parsed.success && parsed.data.name).toBe('Dr. Ram');
+    expect(ok(registerSchema, { ...base, name: 'Dr.' })).toBe(false);
+    expect(ok(registerSchema, { ...base, name: 'Dr. ' })).toBe(false);
+    const declared = declaredSchema.safeParse({ name: 'dr.ram', regNo: 'TSMC/FMR/48219', council: 'Telangana', specialization: 'Cardiology', qualification: 'MBBS', experience: '7 years' });
+    expect(declared.success && declared.data.name).toBe('Dr. Ram');
+  });
+  it('shows an account saved as "Dr.ram" without a doubled title', () => {
+    const p = toProfile({ code: 'D1', name: 'Dr.ram', languages: [], fees: {}, modes: {}, qualifications: [] } as any);
+    expect(p.name).toBe('Dr. Ram');
+    expect(p.shortName).toBe('Dr. Ram');
+    expect(p.firstName).toBe('Ram');
+  });
+});
+
+describe('qualification years', () => {
+  const q = (years: string) => qualificationSchema.safeParse({ degree: 'MBBS', org: 'Osmania Medical College', years });
+  it('accepts ranges in any dash and "present" in any case, saved tidied', () => {
+    const a = q('2009-2014');
+    expect(a.success && a.data.years).toBe('2009 – 2014');
+    const b = q('2018 - present');
+    expect(b.success && b.data.years).toBe('2018 – Present');
+  });
+  it('refuses an end before the start, years before 1950 and a future start', () => {
+    expect(q('2015 – 2009').success).toBe(false);
+    expect(q('1900 – 1905').success).toBe(false);
+    expect(q(`${new Date().getFullYear() + 2} – Present`).success).toBe(false);
   });
 });

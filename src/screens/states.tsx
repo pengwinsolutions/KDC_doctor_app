@@ -86,7 +86,13 @@ export function LoadingScreen() {
       // Everything comes from the server: profile, verification, schedule, patients, earnings…
       // Doctors still being verified go to their verification screen.
       syncAll()
-        .then(() => live && (useVerification.getState().status === 'approved' ? nav.resetTo('dr-home', 'home') : nav.resetTo('dr-verification')))
+        .then(() => {
+          if (!live) return
+          const v = useVerification.getState()
+          // Not verified yet: the details first (once), then everything else is finished from Home.
+          const needsDetails = v.status !== 'approved' && v.canSubmit && v.missingItems.some((m) => /registration details/i.test(m))
+          nav.resetTo(needsDetails ? 'dr-verification' : 'dr-home', needsDetails ? undefined : 'home')
+        })
         .catch((e) => {
           if (!live || (e instanceof ServiceError && e.code === 'session_ended')) return
           nav.resetTo('dr-st-api-error')
@@ -119,7 +125,7 @@ export function LoadingScreen() {
 
 export function SkeletonScreen() {
   return (
-    <Screen background="bg-canvas" padTop={false} padBottom={false}>
+    <Screen background="bg-canvas" padTop={false} padBottom={false} statusBackdrop="bg-ink-900">
       <Div className="bg-ink-900 px-5 pb-5" style={{ paddingTop: DEVICE.safeTop + 8 }}>
         <Div className="flex-row items-center gap-3">
           <Skeleton className="h-[42px] w-[42px] !bg-white/15" rounded={14} />
@@ -798,7 +804,8 @@ export function PrescriptionFailedScreen() {
     setRetrying(true)
     const result = await sendPrescription(key)
     setRetrying(false)
-    if (result.ok) nav.navigate('dr-rx-sent')
+    // Replaces this screen: back from "sent" must not land on a Retry for a sent prescription.
+    if (result.ok) nav.navigate('dr-rx-sent', { replace: true })
     else showToast('Still could not send', 'critical', 'The draft is saved. Try again in a moment.')
   }
 

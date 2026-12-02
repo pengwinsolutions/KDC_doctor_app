@@ -22,6 +22,7 @@ import {
   Plus,
   Sparkles,
   AlertTriangle,
+  SwitchCamera,
 } from '../components/primitives/icons'
 import { Screen, DEVICE } from '../components/ui/Screen'
 import { ScreenHeader } from '../components/ui/Nav'
@@ -37,13 +38,15 @@ import { useController } from 'react-hook-form'
 import { z } from 'zod'
 import { FieldError, FormInput, FormTextArea, useZodForm } from '../components/ui/Form'
 import { useCallClock } from '../hooks/useCallClock'
+import { useHardwareBack } from '../hooks/useHardwareBack'
 import { useConsultation } from '../store/consultation'
 import { LIVE } from '../services/config'
 import { loadNotes } from '../services/live/flows-records'
-import { useLiveSession } from '../services/live/session'
+import { useLiveSession, waitingRoomView } from '../services/live/session'
 import { useCurrentAppointment } from '../store/context'
 import { useDoctor } from '../store/doctor'
-import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectPatient } from '../store/flows'
+import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectPatient, startConsultation } from '../store/flows'
+import { refreshAppointments } from '../services/live/refresh'
 import { usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -65,9 +68,33 @@ export function WaitingRoomScreen() {
   const camera = useConsultation((st) => st.camera)
   const toggleMic = useConsultation((st) => st.toggleMic)
   const toggleCamera = useConsultation((st) => st.toggleCamera)
-  // Live: whether the patient has joined, from the server (refreshed every few seconds).
+  // Live: whether the patient has joined (and left), and whether it can still start, from the
+  // server: refreshed every few seconds while this screen is open and the app is in front.
   const session = useLiveSession(LIVE ? appt.id : '')
-  const inRoom = !LIVE || Boolean(session?.patientInRoom)
+  const room = waitingRoomView(session, patient.name)
+  const inRoom = !LIVE || room.present
+  const closed = LIVE ? room.closed : null
+  // Over (cancelled, refunded, no-show, completed): the lists catch up too.
+  const closedTitle = closed?.title
+  React.useEffect(() => {
+    if (closedTitle) void refreshAppointments().catch(() => undefined)
+  }, [closedTitle])
+  /* The room opens a set time before the start (Settings → waitingRoomOpensMinutes, 10 by default):
+     until then Start says when it opens instead of failing. */
+  const [now, setNow] = React.useState(() => new Date())
+  React.useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000)
+    return () => clearInterval(t)
+  }, [])
+  const opensAt = LIVE ? roomOpensAt(appt.dateKey, appt.time) : null
+  const notYet = Boolean(opensAt && now < opensAt && !closed)
+  const [starting, setStarting] = React.useState(false)
+  const start = async () => {
+    setStarting(true)
+    const screen = await startConsultation(appt.id)
+    setStarting(false)
+    if (screen) nav.navigate(screen)
+  }
   const checks = [
     { Icon: Camera, label: 'Camera', detail: 'FaceTime HD · 1080p', status: 'Ready' },
     { Icon: Mic, label: 'Microphone', detail: 'Input level good', status: 'Ready' },
@@ -93,7 +120,7 @@ export function WaitingRoomScreen() {
               </Div>
               <PatientMeta patient={patient} extra={appt.isFollowUp ? 'Follow-up' : 'New visit'} />
               <P className={`mt-1 text-caption font-bold ${inRoom ? 'text-vital-700' : 'text-ink-500'}`}>
-                {!LIVE ? 'Joined · waiting 4 min' : session ? (session.patientInRoom ? 'In the waiting room' : 'Hasn’t joined yet') : 'Checking…'}
+                {!LIVE ? 'Joined · waiting 4 min' : room.patientLine}
               </P>
             </Div>
           </Div>
@@ -104,12 +131,22 @@ export function WaitingRoomScreen() {
           </Div>
         </Div>
 
-        {/* Live: no video or audio until the provider is chosen (D5); say so instead of a camera check. */}
-        {LIVE && (
-          <Div className="mt-3 flex-row items-start gap-2.5 rounded-tile bg-caution-50 p-3.5">
-            <VideoOff className="mt-[1px] h-[16px] w-[16px] shrink-0 text-caution-700" strokeWidth={2.2} />
-            <P className="text-body-sm leading-[19px] text-caution-700">
-              Video and audio calls aren’t connected yet. Starting the consultation records it, so you can write notes and the prescription.
+        {/* Live: over (cancelled and refunded, no-show, completed): why, instead of a Start that would fail. */}
+        {closed && (
+          <Div className="mt-3 flex-row items-start gap-2.5 rounded-tile bg-critical-50 p-3.5">
+            <AlertTriangle className="mt-[1px] h-[16px] w-[16px] shrink-0 text-critical-700" strokeWidth={2.2} />
+            <Div className="min-w-0 flex-1">
+              <P className="text-body-sm font-bold text-critical-700">{closed.title}</P>
+              {closed.body ? <P className="mt-0.5 text-body-sm leading-[19px] text-critical-700">{closed.body}</P> : null}
+            </Div>
+          </Div>
+        )}
+        {/* Live: the call connects on Start (whether it can depends on the server's call setup). */}
+        {LIVE && !closed && (
+          <Div className="mt-3 flex-row items-start gap-2.5 rounded-tile bg-brand-50 p-3.5">
+            <Video className="mt-[1px] h-[16px] w-[16px] shrink-0 text-brand-600" strokeWidth={2.2} />
+            <P className="text-body-sm leading-[19px] text-brand-700">
+              Starting the consultation connects the call and tells the patient. If calls aren’t available, it still records the consultation so you can write notes and the prescription.
             </P>
           </Div>
         )}
@@ -172,8 +209,9 @@ export function WaitingRoomScreen() {
       </Div>
 
       <StickyBar>
-        <Button variant="success" onClick={() => nav.navigate(beginConsultation(appt.id))} icon={<Video className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
-          Start Consultation
+        {/* Off once it's over; the reason is in the banner above. */}
+        <Button variant="success" disabled={Boolean(closed) || notYet} loading={starting} onClick={() => void start()} icon={<Video className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
+          {closed ? 'Can’t be started' : notYet && opensAt ? `Opens at ${clock12(opensAt)}` : 'Start Consultation'}
         </Button>
       </StickyBar>
     </Screen>
@@ -212,13 +250,14 @@ function ChatSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Live with call credentials: the call screen joins the LiveKit room; otherwise the same screen without media. */
+/** Live with call credentials: the call screen joins the VideoSDK room; otherwise the same screen without media. */
 export function VideoCallScreen() {
   const appt = useCurrentAppointment(DEFAULT_APPT_ID)
   const call = useCallMedia((st) => st.byAppt[appt.id])
+  const doctorName = useDoctor((st) => st.profile.name)
   if (LIVE && call?.media) {
     return (
-      <CallRoom media={call.media} mode="video" code={appt.id}>
+      <CallRoom media={call.media} mode="video" code={appt.id} name={doctorName}>
         <VideoCallView />
       </CallRoom>
     )
@@ -241,6 +280,8 @@ function VideoCallView({ notice }: { notice?: string | null }) {
   const toggleSpeaker = live ? live.toggleSpeaker : store.toggleSpeaker
   const endCall = store.endCall
   const status = live ? callStatus(live, patient.name) : null
+  // Live without a call: whether the patient is in the consultation comes from the server.
+  const noCall = waitingRoomView(useLiveSession(LIVE && !live ? appt.id : ''), patient.name)
   const seconds = useCallClock(appt.id, 372)
   const [chatOpen, setChatOpen] = React.useState(false)
   const openPanel = (screen: string) => {
@@ -249,11 +290,24 @@ function VideoCallView({ notice }: { notice?: string | null }) {
     if (screen === 'dr-rx-create') ensureRxDraft(appt.id)
     nav.navigate(screen)
   }
-  const end = () => {
+  // Hanging up asks first: leaving keeps the consultation open to rejoin; ending is final.
+  const [hangUp, setHangUp] = React.useState(false)
+  const leave = (endForBoth: boolean) => {
+    setHangUp(false)
     live?.leave()
-    endCall()
-    nav.navigate('dr-workspace')
+    if (endForBoth) endCall()
+    nav.navigate('dr-workspace', { replace: true })
   }
+  const end = () => setHangUp(true)
+  // Android back would drop the call: it asks, as hanging up does (the sheet handles back while open).
+  useHardwareBack(end)
+  // Tap the small tile to swap: your camera full screen, the patient in the tile (only while
+  // your camera is on; turning it off swaps back).
+  const [swapped, setSwapped] = React.useState(false)
+  const ownBig = swapped && Boolean(live?.ownCamera)
+  React.useEffect(() => {
+    if (swapped && !live?.ownCamera) setSwapped(false)
+  }, [swapped, live?.ownCamera])
   const panel = [
     { Icon: UserRound, label: 'Patient', screen: 'dr-patient-profile' },
     { Icon: ClipboardList, label: 'Notes', screen: 'dr-notes' },
@@ -265,9 +319,11 @@ function VideoCallView({ notice }: { notice?: string | null }) {
     <Screen background="bg-black" padTop={false} padBottom={false}>
       <Div className="relative h-full w-full">
         {/* Patient stream */}
-        {live ? (
+        {ownBig && live?.ownCamera ? (
+          <CallVideo key="own-big" track={live.ownCamera} mirror overlay={false} />
+        ) : live ? (
           live.remoteCamera ? (
-            <CallVideo track={live.remoteCamera} />
+            <CallVideo key="remote-big" track={live.remoteCamera} />
           ) : (
             <Div className="absolute inset-0 flex-col items-center justify-center gap-4 bg-ink-900 px-8">
               <PatientAvatar patient={patient} size={110} className="!rounded-[38px]" />
@@ -297,6 +353,7 @@ function VideoCallView({ notice }: { notice?: string | null }) {
             <VideoOff className="h-[28px] w-[28px] text-white/60" strokeWidth={1.8} />
             <P className="text-center text-body-lg font-semibold text-white">Video isn’t connected</P>
             <P className="text-center text-body-sm leading-[19px] text-white/60">{notice ?? 'The consultation is recorded. Use Notes and Prescribe below.'}</P>
+            <P className="mt-1 text-center text-body-sm font-semibold text-white/85">{noCall.closed ? noCall.closed.title : `${patient.name}: ${noCall.patientLine}`}</P>
           </Div>
         )}
         {live?.remoteCamera && status && (
@@ -337,11 +394,34 @@ function VideoCallView({ notice }: { notice?: string | null }) {
           )}
         </Div>
 
-        {/* Doctor self-view */}
-        <SelfViewFrame width={98} height={136} style={{ right: 16, top: DEVICE.safeTop + 92 }}>
-          {() =>
+        {/* Small tile: your camera (or the patient's after a swap). Drag to move; tap to swap. */}
+        <SelfViewFrame
+          width={98}
+          height={136}
+          bounds={{ top: DEVICE.safeTop + 92, bottom: DEVICE.safeBottom + 190 }}
+          label={ownBig ? patient.name.split(' ')[0] : 'You'}
+          onPress={live?.ownCamera ? () => setSwapped((v) => !v) : undefined}
+          accessibilityLabel={ownBig ? `${patient.name}’s video. Tap to make it full screen` : 'Your video. Tap to make it full screen'}
+          belowHeight={live?.ownCamera ? 44 : 0}
+          below={
             live?.ownCamera ? (
-              <CallVideo track={live.ownCamera} mirror />
+              <IconButton size={36} tone="glass" label="Switch camera" onClick={live.switchCamera}>
+                <SwitchCamera className="h-[17px] w-[17px]" strokeWidth={2.1} />
+              </IconButton>
+            ) : null
+          }
+        >
+          {() =>
+            ownBig ? (
+              live?.remoteCamera ? (
+                <CallVideo key="remote-tile" track={live.remoteCamera} overlay />
+              ) : (
+                <Div className="h-full w-full flex-col items-center justify-center bg-ink-800">
+                  <PatientAvatar patient={patient} size={44} />
+                </Div>
+              )
+            ) : live?.ownCamera ? (
+              <CallVideo key="own-tile" track={live.ownCamera} mirror />
             ) : camera && !live ? (
               <Img src={doctor.photo} alt="" className="h-full w-full object-cover" style={{ objectPosition: 'center 20%' }} />
             ) : (
@@ -379,9 +459,12 @@ function VideoCallView({ notice }: { notice?: string | null }) {
             <IconButton size={48} tone={mic ? 'glass' : 'glassActive'} label="Mute" onClick={toggleMic}>
               {mic ? <Mic className="h-[20px] w-[20px]" strokeWidth={2.1} /> : <MicOff className="h-[20px] w-[20px]" strokeWidth={2.1} />}
             </IconButton>
-            <IconButton size={48} tone={camera ? 'glass' : 'glassActive'} label="Camera" onClick={toggleCamera}>
-              {camera ? <Video className="h-[20px] w-[20px]" strokeWidth={2.1} /> : <VideoOff className="h-[20px] w-[20px]" strokeWidth={2.1} />}
-            </IconButton>
+            {/* An audio-only consultation never offers the camera (VideoSDK can't block it server-side). */}
+            {(!live || live.videoAllowed) && (
+              <IconButton size={48} tone={camera ? 'glass' : 'glassActive'} label="Camera" onClick={toggleCamera}>
+                {camera ? <Video className="h-[20px] w-[20px]" strokeWidth={2.1} /> : <VideoOff className="h-[20px] w-[20px]" strokeWidth={2.1} />}
+              </IconButton>
+            )}
             <IconButton size={48} tone={speaker ? 'glassActive' : 'glass'} label="Speaker" onClick={toggleSpeaker}>
               <Volume2 className="h-[20px] w-[20px]" strokeWidth={2.1} />
             </IconButton>
@@ -396,6 +479,7 @@ function VideoCallView({ notice }: { notice?: string | null }) {
         </Div>
       </Div>
       {chatOpen && <ChatSheet onClose={() => setChatOpen(false)} />}
+      <HangUpSheet visible={hangUp} patientName={patient.name} onLeave={() => leave(false)} onEnd={() => leave(true)} onClose={() => setHangUp(false)} />
     </Screen>
   )
 }
@@ -405,9 +489,10 @@ function VideoCallView({ notice }: { notice?: string | null }) {
 export function AudioCallScreen() {
   const a = useCurrentAppointment(AUDIO_DEFAULT_APPT_ID)
   const call = useCallMedia((st) => st.byAppt[a.id])
+  const doctorName = useDoctor((st) => st.profile.name)
   if (LIVE && call?.media) {
     return (
-      <CallRoom media={call.media} mode="audio" code={a.id}>
+      <CallRoom media={call.media} mode="audio" code={a.id} name={doctorName}>
         <AudioCallView />
       </CallRoom>
     )
@@ -428,11 +513,17 @@ function AudioCallView({ notice }: { notice?: string | null }) {
   const endCall = store.endCall
   const seconds = useCallClock(a.id, 276)
   const status = live ? callStatus(live, p.name) : null
-  const end = () => {
+  const noCall = waitingRoomView(useLiveSession(LIVE && !live ? a.id : ''), p.name)
+  const [hangUp, setHangUp] = React.useState(false)
+  const leave = (endForBoth: boolean) => {
+    setHangUp(false)
     live?.leave()
-    endCall()
-    nav.navigate('dr-workspace')
+    if (endForBoth) endCall()
+    nav.navigate('dr-workspace', { replace: true })
   }
+  const end = () => setHangUp(true)
+  // Android back would drop the call: it asks, as hanging up does (the sheet handles back while open).
+  useHardwareBack(end)
 
   return (
     <Screen background="bg-ink-900" padTop={false} padBottom={false}>
@@ -473,6 +564,7 @@ function AudioCallView({ notice }: { notice?: string | null }) {
                 ? (notice ?? 'Audio isn’t connected · notes and prescription work')
                 : 'Connection stable · HD voice'}
           </Div>
+          {LIVE && !live && <P className="mt-2 text-center text-body-sm font-semibold text-white/80">{noCall.closed ? noCall.closed.title : `${p.name}: ${noCall.patientLine}`}</P>}
         </Div>
 
         {/* Reason stays on screen — the doctor is listening, not reading a record */}
@@ -500,8 +592,46 @@ function AudioCallView({ notice }: { notice?: string | null }) {
           </Div>
         </Div>
       </Div>
+      <HangUpSheet visible={hangUp} patientName={p.name} onLeave={() => leave(false)} onEnd={() => leave(true)} onClose={() => setHangUp(false)} />
     </Screen>
   )
+}
+
+/**
+ * Hang-up: leaving the call keeps the consultation open (rejoin from the workspace, e.g. after
+ * a bad line); ending it is final for both. Either way the notes and prescription stay to finish.
+ */
+function HangUpSheet({ visible, patientName, onLeave, onEnd, onClose }: { visible: boolean; patientName: string; onLeave: () => void; onEnd: () => void; onClose: () => void }) {
+  return (
+    <ModalSheet
+      visible={visible}
+      title="Leave the call?"
+      subtitle={patientName}
+      onClose={onClose}
+      footer={
+        <Div className="gap-2.5">
+          <Button onClick={onLeave}>Leave call</Button>
+          <Button variant="danger" onClick={onEnd}>
+            End call for both
+          </Button>
+        </Div>
+      }
+    >
+      <P className="pb-2 text-body leading-[22px] text-ink-600">
+        Leave to step out: you can rejoin from the consultation. End the call when you’ve finished talking: it can’t be rejoined. Notes and the prescription can be finished either way.
+      </P>
+    </ModalSheet>
+  )
+}
+
+/** Video and audio consultations still running on the server (not ended): the doctor can go back into the call. */
+function useCanRejoin(appt: { id: string; mode: string; status: string }): boolean {
+  const open = appt.mode !== 'clinic' && (appt.status === 'in-progress' || appt.status === 'waiting')
+  const session = useLiveSession(LIVE && open ? appt.id : '', 10000)
+  const active = useConsultation((st) => st.active)
+  if (!open) return false
+  if (LIVE) return Boolean(session && session.state !== 'ended')
+  return Boolean(active && active.apptId === appt.id && !active.endedAt)
 }
 
 function Control({ Icon, label, active, onClick }: { Icon: React.ComponentType<any>; label: string; active?: boolean; onClick?: () => void }) {
@@ -544,6 +674,8 @@ export function WorkspaceScreen() {
     ensureRxDraft(appt.id)
     nav.navigate('dr-rx-create')
   }
+  const canRejoin = useCanRejoin(appt)
+  const rejoin = () => nav.navigate(beginConsultation(appt.id))
   // Not every consultation needs a prescription (a review, counselling, a clinic check), so it's a choice.
   const [confirmNoRx, setConfirmNoRx] = React.useState(false)
   const [completing, setCompleting] = React.useState(false)
@@ -612,6 +744,15 @@ export function WorkspaceScreen() {
             </Div>
           )}
         </Div>
+
+        {canRejoin && (
+          <Div className="flex-row items-center gap-3 rounded-tile bg-brand-50 p-3.5">
+            <P className="min-w-0 flex-1 text-body-sm font-semibold text-brand-700">The call is still open. You can go back in.</P>
+            <Button size="sm" block={false} className="px-3.5" onClick={rejoin}>
+              Rejoin call
+            </Button>
+          </Div>
+        )}
 
         <ClinicalSection title="Chief complaint" step={1} status={statusOf(0)} action="Edit" onAction={() => nav.navigate('dr-notes')}>
           <P className="text-body leading-[22px] text-ink-800">{d.chiefComplaint || 'Not yet recorded'}</P>
@@ -1017,4 +1158,20 @@ export function NotesScreen() {
       </ModalSheet>
     </Screen>
   )
+}
+
+/** When the waiting room opens: 10 minutes before the appointment (the server's default rule). */
+function roomOpensAt(dateKey: string, time: string): Date | null {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(time.trim())
+  if (!dateKey || !m) return null
+  let h = Number(m[1]) % 12
+  if (m[3].toUpperCase() === 'PM') h += 12
+  const [y, mo, d] = dateKey.split('-').map(Number)
+  const at = new Date(y, mo - 1, d, h, Number(m[2]))
+  return new Date(at.getTime() - 10 * 60_000)
+}
+
+function clock12(d: Date): string {
+  const h = d.getHours() % 12 || 12
+  return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`
 }

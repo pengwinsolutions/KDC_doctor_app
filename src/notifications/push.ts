@@ -26,6 +26,7 @@ type Remote = { notification?: { title?: string; body?: string }; data?: Record<
 export interface PushRoute {
   screen: string;
   apptId?: string;
+  reportId?: string;
 }
 
 const APP_VERSION: string = require('../../package.json').version;
@@ -54,7 +55,7 @@ export function pushRoute(remote: Remote): PushRoute | null {
   if (!type) return null;
   const t = notificationTarget({ type, code: text(data, 'code'), event: text(data, 'event') });
   if (!t.screen) return null;
-  return t.apptId ? { screen: t.screen, apptId: t.apptId } : { screen: t.screen };
+  return { screen: t.screen, ...(t.apptId ? { apptId: t.apptId } : {}), ...(t.reportId ? { reportId: t.reportId } : {}) };
 }
 
 const APPOINTMENT_TYPES = new Set(['appointment', 'consultation', 'waiting_room']);
@@ -67,6 +68,11 @@ function refresh(remote: Remote) {
   if (type && APPOINTMENT_TYPES.has(type)) {
     const { syncOne } = require('../services/live/sync') as typeof import('../services/live/sync');
     void syncOne('schedule').catch(() => undefined);
+  }
+  // Approved, rejected or sent back for documents: Home's registration card and the profile follow at once.
+  if (type === 'verification') {
+    const { syncOne } = require('../services/live/sync') as typeof import('../services/live/sync');
+    void syncOne('account').catch(() => undefined);
   }
 }
 
@@ -118,7 +124,7 @@ export async function startPush(open: (route: PushRoute) => void): Promise<'on' 
     const route = pushRoute(remote as Remote);
     showInAppPush({
       type: typeof remote.data?.type === 'string' ? remote.data.type : 'campaign',
-      urgent: remote.data?.event === 'doctor.patient_waiting',
+      urgent: remote.data?.event === 'doctor.patient_waiting' || remote.data?.event === 'doctor.patient_still_waiting',
       title,
       body: remote.notification?.body,
       open: route ? () => open(route) : undefined,

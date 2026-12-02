@@ -1,12 +1,16 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LIVE } from '../services/config';
 import { setSessionEndedHandler } from '../services/live/http';
-import { clearAll, syncOne } from '../services/live/sync';
+import { clearAll, syncAll, syncOne } from '../services/live/sync';
 import { startPush, stopPush, type PushRoute } from '../notifications/push';
 import { apptOf, selectAppointment } from '../store/flows';
+import { useSelection } from '../store/selection';
 import { useSession } from '../store/session';
 import { showToast } from '../store/toast';
-import { Linking, StatusBar } from 'react-native';
+import { AppState, Linking, StatusBar } from 'react-native';
+import { foregroundSync } from '../services/live/refresh';
+import { onReconnect, watchConnectivity } from '../store/connectivity';
+import { OfflineHost } from '../components/ui/Offline';
 import {
   CommonActions,
   createNavigationContainerRef,
@@ -118,7 +122,7 @@ function useSessionEnded() {
 }
 
 /** Screens before the doctor's day is loaded: a tapped push waits until the app is past them. */
-const BOOT_SCREENS = new Set(['dr-splash', 'dr-welcome', 'dr-login', 'dr-otp', 'dr-st-loading']);
+const BOOT_SCREENS = new Set(['dr-splash', 'dr-welcome', 'dr-login', 'dr-register', 'dr-otp', 'dr-st-loading']);
 let pendingPush: PushRoute | null = null;
 
 async function openPushRoute(route: PushRoute) {
@@ -127,6 +131,7 @@ async function openPushRoute(route: PushRoute) {
     if (!apptOf(route.apptId)) await syncOne('schedule').catch(() => undefined);
     selectAppointment(route.apptId);
   }
+  if (route.reportId) useSelection.getState().select({ reportId: route.reportId });
   if (!navigationRef.isReady()) return;
   const target = ALIASES[route.screen] ?? route.screen;
   if (routes.tabRoots.has(target)) navigationRef.dispatch(CommonActions.navigate(MAIN, { screen: target }));
@@ -162,18 +167,77 @@ function usePush() {
   }, [signedIn]);
 }
 
+/**
+ * Live, signed in: back from the background, the stores reload (and "today" moves on after
+ * midnight). Not on the sign-in and loading screens, which load by themselves.
+ */
+function useForegroundSync() {
+  const signedIn = useSession((s) => Boolean(s.token));
+  useEffect(() => {
+    if (!LIVE || !signedIn) return;
+    let last = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      const resumed = next === 'active' && last !== 'active';
+      last = next;
+      if (!resumed) return;
+      const current = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
+      if (!current || BOOT_SCREENS.has(current)) return;
+      void foregroundSync();
+    });
+    return () => sub.remove();
+  }, [signedIn]);
+}
+
+/** Live calls: going offline there shows a slim banner, never a screen over the call. */
+const CALL_SCREENS = new Set(['dr-video-call', 'dr-audio-call', 'dr-st-video-lost', 'dr-st-audio-lost']);
+
+/**
+ * Connectivity for the whole app: NetInfo is watched from launch, and back online the stores
+ * catch up at once (live, signed in, past the loading screens, which load by themselves). A
+ * launch that failed offline and landed on the error screen starts loading again.
+ */
+function useConnectivitySync() {
+  useEffect(() => watchConnectivity(), []);
+  useEffect(
+    () =>
+      onReconnect(() => {
+        if (!LIVE || !useSession.getState().token || !navigationRef.isReady()) return;
+        const current = navigationRef.getCurrentRoute()?.name;
+        if (!current || BOOT_SCREENS.has(current)) return;
+        if (current === 'dr-st-api-error') navigationRef.dispatch(resetAction('dr-st-loading'));
+        else void syncAll().catch(() => undefined);
+      }),
+    [],
+  );
+}
+
 export function RootNavigator() {
   useDevDeepLink();
   useSessionEnded();
   usePush();
+  useForegroundSync();
+  useConnectivitySync();
+  const [route, setRoute] = useState<string | undefined>();
+  const trackRoute = () => setRoute(navigationRef.getCurrentRoute()?.name);
+  const onReady = () => {
+    openDevLaunchScreen();
+    trackRoute();
+  };
+  const onStateChange = () => {
+    trackRoute();
+    flushPendingPush();
+  };
   return (
-    <NavigationContainer ref={navigationRef} onReady={openDevLaunchScreen} onStateChange={flushPendingPush}>
-      <Stack.Navigator initialRouteName="dr-splash" screenOptions={{ headerShown: false }}>
-        <Stack.Screen name={MAIN} component={MainTabs} />
-        {STACK_ROUTES.map((r) => (
-          <Stack.Screen key={r.def.id} name={r.def.id} component={r.component} />
-        ))}
-      </Stack.Navigator>
-    </NavigationContainer>
+    <>
+      <NavigationContainer ref={navigationRef} onReady={onReady} onStateChange={onStateChange}>
+        <Stack.Navigator initialRouteName="dr-splash" screenOptions={{ headerShown: false }}>
+          <Stack.Screen name={MAIN} component={MainTabs} />
+          {STACK_ROUTES.map((r) => (
+            <Stack.Screen key={r.def.id} name={r.def.id} component={r.component} />
+          ))}
+        </Stack.Navigator>
+      </NavigationContainer>
+      <OfflineHost onCall={Boolean(route && CALL_SCREENS.has(route))} />
+    </>
   );
 }

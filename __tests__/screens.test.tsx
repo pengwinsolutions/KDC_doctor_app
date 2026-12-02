@@ -1,15 +1,20 @@
 import React from 'react';
+import { BackHandler } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DOCTOR_SCREENS } from '../src/navigation/registry';
 import { useAppointments } from '../src/store/appointments';
 import { usePrescriptions } from '../src/store/prescriptions';
 import { useSession } from '../src/store/session';
+import { useVerification } from '../src/store/verification';
 import { useBank } from '../src/store/bank';
 import { useEarnings } from '../src/store/earnings';
 import { useRecords } from '../src/store/records';
 import { useSelection } from '../src/store/selection';
 import { DEFAULT_APPT_ID } from '../src/mock-data/seed';
+import { useConsultation } from '../src/store/consultation';
 import { injectFailure, mockControl } from '../src/services';
+import { useToastStore } from '../src/store/toast';
 import * as Auth from '../src/screens/auth';
 import * as Rx from '../src/screens/prescription';
 import * as States from '../src/screens/states';
@@ -18,9 +23,10 @@ import * as Call from '../src/screens/consultation';
 import * as Rep from '../src/screens/reports';
 
 const mockNavigate = jest.fn();
+const mockBack = jest.fn();
 const mockResetTo = jest.fn();
 jest.mock('../src/navigation/navigation', () => ({
-  useNav: () => ({ current: 'x', stack: [], tab: 'home', navigate: mockNavigate, back: jest.fn(), resetTo: mockResetTo, isStatic: false }),
+  useNav: () => ({ current: 'x', stack: [], tab: 'home', navigate: mockNavigate, back: mockBack, resetTo: mockResetTo, isStatic: false }),
   isDevLaunch: () => false,
   devLaunchScreen: () => undefined,
   MAIN: 'main',
@@ -99,7 +105,7 @@ describe('login', () => {
     const h = makeHarness(<Auth.LoginScreen />);
     await h.type(0, '123');
     await h.press('Continue');
-    expect(h.text()).toContain('10-digit registered mobile');
+    expect(h.text()).toContain('Indian mobile numbers start with 6, 7, 8 or 9');
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
@@ -120,6 +126,52 @@ describe('login', () => {
     await h.press('Verify');
     expect(mockResetTo).toHaveBeenCalledWith('dr-verification');
     expect(useSession.getState().token).toBeTruthy();
+  });
+});
+
+describe('registration', () => {
+  it('a failed resend says why (e.g. the wait) instead of failing silently', async () => {
+    useSession.setState({ otpMobile: '9849011204' });
+    const h = makeHarness(<Auth.OtpScreen />);
+    injectFailure('auth.resend');
+    await h.press('Resend');
+    expect(useToastStore.getState().current).toMatchObject({ tone: 'critical', title: 'Couldn’t resend the code', body: 'The service is not responding. Please try again.' });
+  });
+
+  it('the demo code fills all six boxes and signs in', async () => {
+    useSession.setState({ otpMobile: '9849011204' });
+    const h = makeHarness(<Auth.OtpScreen />);
+    await h.press('Verify');
+    expect(mockResetTo).toHaveBeenCalled();
+  });
+
+  it('Android back on the first registration step leaves it like the header arrow (never a dead end)', async () => {
+    const listeners: ((...a: any[]) => boolean | null | undefined)[] = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, fn) => {
+      listeners.unshift(fn);
+      return { remove: () => listeners.splice(listeners.indexOf(fn), 1) } as never;
+    });
+    const before = useVerification.getState();
+    useVerification.setState({ status: 'rejected' });
+    mockBack.mockClear();
+    const h = makeHarness(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })}>
+        <Auth.VerificationScreen />
+      </QueryClientProvider>,
+    );
+    const backPress = async () => {
+      let handled = false;
+      await act(async () => {
+        handled = listeners.some((fn) => fn());
+      });
+      return handled;
+    };
+    expect(h.text()).toContain('Step 1 of 3');
+    // From the first step: back where the doctor came from (Home when nothing is underneath).
+    expect(await backPress()).toBe(true);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    useVerification.setState(before, true);
   });
 });
 
@@ -199,7 +251,8 @@ describe('prescription allergy flow (Rahul, Penicillin)', () => {
     const f = makeHarness(<States.PrescriptionFailedScreen />);
     expect(f.text()).toContain('2 medicines');
     await f.press('Retry sending');
-    expect(mockNavigate).toHaveBeenCalledWith('dr-rx-sent');
+    // Replaces the failure screen: back from "sent" must not offer Retry again.
+    expect(mockNavigate).toHaveBeenCalledWith('dr-rx-sent', { replace: true });
   });
 
   it('blocks send and names the conflict if an override is missing', async () => {
@@ -241,6 +294,15 @@ describe('forms', () => {
     expect(h.text()).toContain('₹880');
   });
 
+  it('fees use the doctor’s own platform-fee rate, not a fixed 12%', async () => {
+    act(() => {
+      useEarnings.setState({ commissionPct: 15 });
+    });
+    const h = makeHarness(<Prof.FeesScreen />);
+    expect(h.text()).toContain('deducts a 15% platform fee');
+    expect(h.text()).toContain('₹680'); // 800 less 15%
+  });
+
   it('rejects mismatched bank numbers and a bad IFSC inline', async () => {
     const h = makeHarness(<Prof.BankEditScreen />);
     const [, account, confirm, ifsc] = h.inputs();
@@ -249,12 +311,13 @@ describe('forms', () => {
       confirm.props.onChangeText('123456789013');
       ifsc.props.onChangeText('BAD');
     });
-    await h.press('Verify');
+    await h.press('Submit for verification');
     expect(h.text()).toContain('Account numbers do not match');
     expect(h.text()).toContain('IFSC must be 11 characters');
   });
 
-  it('takes valid bank details through PAN confirmation', async () => {
+  it('takes bank details and PAN on one page', async () => {
+    useVerification.setState({ status: 'approved' });
     const h = makeHarness(<Prof.BankEditScreen />);
     const [holder, account, confirm, ifsc] = h.inputs();
     await act(async () => {
@@ -263,16 +326,31 @@ describe('forms', () => {
       confirm.props.onChangeText('123456789012');
       ifsc.props.onChangeText('icic0000123');
     });
-    await h.press('Verify');
-    expect(h.text()).toContain('Confirm your PAN');
-    await h.press('Confirm and verify');
+    expect(h.text()).toContain('ICICI Bank'); // named from the IFSC as it is typed
+    await h.press('Submit for verification');
     expect(h.text()).toContain('PAN must look like ABCDE1234F');
     await act(async () => {
       h.inputs()[h.inputs().length - 1].props.onChangeText('abcde1234f');
     });
-    await h.press('Confirm and verify');
+    await h.press('Submit for verification');
     expect(useBank.getState().bank).toMatchObject({ status: 'verifying', name: 'ICICI Bank' });
-    expect(mockNavigate).toHaveBeenCalledWith('dr-bank');
+    expect(mockNavigate.mock.calls.at(-1)?.[0]).toBe('dr-bank');
+  });
+
+  it('returns to the registration checklist after saving bank details while registering', async () => {
+    useVerification.setState({ status: 'pending' });
+    mockBack.mockClear();
+    const h = makeHarness(<Prof.BankEditScreen />);
+    const [holder, account, confirm, ifsc] = h.inputs();
+    await act(async () => {
+      holder.props.onChangeText('Arjun Mehta');
+      account.props.onChangeText('123456789012');
+      confirm.props.onChangeText('123456789012');
+      ifsc.props.onChangeText('HDFC0001204');
+      h.inputs()[h.inputs().length - 1].props.onChangeText('ABCDE1234F');
+    });
+    await h.press('Submit for verification');
+    expect(mockBack).toHaveBeenCalled();
   });
 
   it('opens a BottomSheet from SelectField and applies the choice', async () => {
@@ -282,6 +360,53 @@ describe('forms', () => {
     await h.press('Nephrology');
     expect(h.text()).not.toContain('Psychiatry');
     expect(h.text()).toContain('Nephrology');
+  });
+});
+
+describe('hanging up a call', () => {
+  const hangUp = async (h: ReturnType<typeof makeHarness>) => {
+    const b = h.root.findAll((n) => n.props.accessibilityLabel === 'End consultation' && typeof n.props.onPress === 'function').at(-1)!;
+    await act(async () => b.props.onPress());
+  };
+  it('leaving keeps the consultation open to rejoin; ending is a separate, explicit choice', async () => {
+    useSelection.getState().select({ apptId: DEFAULT_APPT_ID });
+    useConsultation.getState().startCall(DEFAULT_APPT_ID);
+    const call = makeHarness(<Call.VideoCallScreen />);
+    await hangUp(call);
+    expect(call.text()).toContain('Leave the call?');
+    await call.press('Leave call');
+    expect(mockNavigate).toHaveBeenCalledWith('dr-workspace', { replace: true });
+    expect(useConsultation.getState().active?.endedAt).toBeUndefined();
+
+    useAppointments.getState().patch(DEFAULT_APPT_ID, { status: 'in-progress' });
+    const workspace = makeHarness(<Call.WorkspaceScreen />);
+    expect(workspace.text()).toContain('The call is still open');
+    await workspace.press('Rejoin call');
+    expect(mockNavigate).toHaveBeenLastCalledWith('dr-video-call');
+
+    const again = makeHarness(<Call.VideoCallScreen />);
+    await hangUp(again);
+    await again.press('End call for both');
+    expect(useConsultation.getState().active?.endedAt).toEqual(expect.any(Number));
+  });
+
+  it('Android back on a call asks first instead of dropping it', async () => {
+    const listeners: ((...a: any[]) => boolean | null | undefined)[] = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, fn) => {
+      listeners.unshift(fn);
+      return { remove: () => listeners.splice(listeners.indexOf(fn), 1) } as never;
+    });
+    useSelection.getState().select({ apptId: DEFAULT_APPT_ID });
+    useConsultation.getState().startCall(DEFAULT_APPT_ID);
+    const call = makeHarness(<Call.VideoCallScreen />);
+    let handled = false;
+    await act(async () => {
+      handled = listeners.some((fn) => fn());
+    });
+    expect(handled).toBe(true);
+    expect(call.text()).toContain('Leave the call?');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 
@@ -305,5 +430,20 @@ describe('logout', () => {
     await h.press('Log out');
     expect(useSession.getState().token).toBeNull();
     expect(mockResetTo).toHaveBeenCalledWith('dr-login');
+  });
+});
+
+/* A day chip gains a ring and shadow when its toggle is switched on. NativeWind can't add CSS variables to a
+   mounted component (in development it crashed the screen: "Couldn't find a navigation context"), so the
+   host is keyed on what its classes need and remounts cleanly instead. */
+describe('styles that change kind after the first render', () => {
+  const { interopKey } = require('../src/components/primitives/index');
+  it('keys a host by whether its classes need variables, pseudo-classes or transitions', () => {
+    expect(interopKey('bg-brand-100')).toBe('');
+    expect(interopKey('bg-brand-600 shadow-cta ring-2 ring-offset-2 ring-brand-600')).toBe('v');
+    expect(interopKey('bg-white ring-1 ring-inset ring-ink-200')).toBe('v');
+    expect(interopKey('active:opacity-80')).toBe('p');
+    expect(interopKey('transition-all')).toBe('a');
+    expect(interopKey('text-ring-label')).toBe('');
   });
 });

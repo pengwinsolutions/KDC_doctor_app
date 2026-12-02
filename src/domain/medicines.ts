@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- lazy requires break import cycles between stores and live services */
 import { create } from 'zustand';
-import type { CatalogMedicine, PrescribedMedicine } from '../types';
+import type { CatalogMedicine, Mode, PrescribedMedicine, TpgList } from '../types';
 import { MEDICINE_CATALOG } from '../mock-data/medicines';
 import { LIVE } from '../services/config';
 
@@ -34,10 +34,10 @@ export async function fetchMedicines(query: string): Promise<CatalogMedicine[]> 
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
   const { api } = (require('../services/live/http') as typeof import('../services/live/http'));
-  const rows = await api.get<{ code: string; name: string; strength: string | null; generic: string; salts: string[] }[]>(`doctor/medicines?q=${encodeURIComponent(q)}`);
+  const rows = await api.get<{ code: string; name: string; strength: string | null; generic: string; salts: string[]; schedule?: string | null; tpgList?: TpgList | null }[]>(`doctor/medicines?q=${encodeURIComponent(q)}`);
   const found: CatalogMedicine[] = rows.map((m) => {
     known.set(m.name.trim().toLowerCase(), { code: m.code, salts: m.salts ?? [], generic: m.generic });
-    return { id: m.code, name: m.name, strength: m.strength ?? '', salts: m.salts ?? [], dosage: '1 tablet', frequency: 'Twice daily', duration: '5 days', food: 'After food', instructions: '' };
+    return { id: m.code, code: m.code, name: m.name, strength: m.strength ?? '', salts: m.salts ?? [], schedule: m.schedule ?? null, tpgList: m.tpgList ?? null, dosage: '1 tablet', frequency: 'Twice daily', duration: '5 days', food: 'After food', instructions: '' };
   });
   useMedicineSearch.setState((s) => ({ byQuery: { ...s.byQuery, [q]: found }, version: s.version + 1 }));
   return found;
@@ -90,5 +90,41 @@ export function resolveRecentChip(label: string): CatalogMedicine | undefined {
 }
 
 export function toPrescribed(m: CatalogMedicine): PrescribedMedicine {
-  return { name: m.name, strength: m.strength, dosage: m.dosage, frequency: m.frequency, duration: m.duration, food: m.food, instructions: m.instructions };
+  return {
+    name: m.name,
+    strength: m.strength,
+    ...(m.code ? { medicineCode: m.code } : {}),
+    ...(m.salts.length ? { generic: m.salts.join(' + ') } : {}),
+    dosage: m.dosage,
+    frequency: m.frequency,
+    duration: m.duration,
+    food: m.food,
+    instructions: m.instructions,
+  };
+}
+
+/** A prescribed medicine's ingredients: from this session's searches, else the composition kept on it. */
+export function saltsOf(m: Pick<PrescribedMedicine, 'name' | 'generic'>): string[] {
+  const k = knownMedicine(m.name);
+  if (k?.salts.length) return k.salts;
+  return m.generic ? m.generic.split(/\s*\+\s*/).filter(Boolean) : [];
+}
+
+/**
+ * Telemedicine Practice Guidelines, as the server enforces them on issue: Schedule X / NDPS
+ * never; List O any mode; List A on video or a follow-up; List B at a follow-up only.
+ * Clinic (in-person) visits: only the prohibited ones are refused.
+ */
+export function tpgBlock(m: Pick<CatalogMedicine, 'tpgList'>, consult?: { mode: Mode; isFollowUp: boolean }): string | null {
+  if (m.tpgList === 'prohibited') return 'Schedule X / NDPS — can’t be prescribed on KDC+';
+  if (!consult || !m.tpgList || consult.mode === 'clinic' || consult.isFollowUp) return null;
+  if (m.tpgList === 'B') return 'List B — follow-up consults only';
+  if (m.tpgList === 'A' && consult.mode !== 'video') return 'List A — needs a video consult or a follow-up';
+  return null;
+}
+
+/** "Sch H1 · List B" for a search row, when the catalogue says. */
+export function tpgLabel(m: Pick<CatalogMedicine, 'schedule' | 'tpgList'>): string | null {
+  const parts = [m.schedule && m.schedule !== 'otc' ? `Sch ${m.schedule}` : m.schedule === 'otc' ? 'OTC' : null, m.tpgList && m.tpgList !== 'prohibited' ? `List ${m.tpgList}` : null].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }

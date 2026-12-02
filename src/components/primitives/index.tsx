@@ -113,6 +113,21 @@ function isInlineNode(c: any) {
   return React.isValidElement(c) && !isBlockSpan(c) && (c.type === Span || Boolean((c.type as any).inlineIcon));
 }
 
+/**
+ * NativeWind sets a component up for CSS variables (ring-, shadow-, transforms), pseudo-classes
+ * (active:, focus:) and transitions on its first render. If a later render adds one, it has to
+ * remount the component, and in development it logs the component's props first, which throws
+ * ("Couldn't find a navigation context") and blanks the screen. Keying the host on which of these
+ * the classes use makes that change a clean remount instead, e.g. a day chip that gains a ring
+ * when its toggle is switched on.
+ */
+const NEEDS_VARIABLES = /(^|\s)-?(ring|shadow|translate|rotate|scale|skew|blur|backdrop|from-|via-|to-)/;
+const NEEDS_PSEUDO = /(^|\s)(active|hover|focus|disabled):/;
+const NEEDS_ANIMATION = /(^|\s)(transition|animate-)/;
+export function interopKey(layout: string): string {
+  return `${NEEDS_VARIABLES.test(layout) ? 'v' : ''}${NEEDS_PSEUDO.test(layout) ? 'p' : ''}${NEEDS_ANIMATION.test(layout) ? 'a' : ''}`;
+}
+
 /** A `<span>`: text when it holds text, a box when it is used as one. */
 export function Span(props: any) {
   const parent = useContext(C);
@@ -315,6 +330,7 @@ export function Div({ className = '', style, children, onPress: press, onClick, 
   } else {
     el = (
       <View
+        key={interopKey(p.layout)}
         className={`${p.layout} ${p.skeleton ? 'overflow-hidden rounded-lg bg-ink-100' : ''}`}
         style={st}
         {...rest}
@@ -355,6 +371,7 @@ export function Btn({ className = '', style, children, onPress, onClick, disable
   return (
     <C.Provider value={value}>
       <Pressable
+        key={interopKey(p.layout)}
         accessibilityRole="button"
         disabled={disabled}
         accessibilityLabel={accessibilityLabel}
