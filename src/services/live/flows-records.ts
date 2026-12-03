@@ -23,7 +23,7 @@ import type { ConsultationDraft, Prescription } from '../../types';
 import { addDays, longDate, recordDate, TODAY_KEY } from '../../utils/date';
 import type { FollowUpForm } from '../../validation/schemas';
 import { services } from '../index';
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import { LIVE } from '../config';
 import { api } from './http';
 import { consultationOf, draftBody, NO_CONSULTATION } from './prescriptions';

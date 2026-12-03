@@ -42,7 +42,8 @@ const patchDoc = (docs: VerificationDocument[], id: string, patch: Partial<Verif
 export const useVerification = create<VerificationState>()(
   persist(
     (set) => ({
-      status: seedVerification.status,
+      // Live: under review until the server's application loads (the duty switch stays locked meanwhile).
+      status: LIVE ? 'pending' : seedVerification.status,
       serverStatus: LIVE ? 'draft' : 'submitted',
       canSubmit: false,
       missingItems: [],

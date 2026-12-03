@@ -70,4 +70,5 @@ const live: Services = {
 /** The one switch point (services/config.ts). */
 export const services: Services = LIVE ? live : demo;
 
-export { ServiceError, injectFailure, mockControl } from './mock';
+export { injectFailure, mockControl } from './mock';
+export { ServiceError } from './errors';

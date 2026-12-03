@@ -60,7 +60,7 @@ import { useSupport } from '../store/support'
 import { useVerification } from '../store/verification'
 import { showToast } from '../store/toast'
 import { services, ServiceError } from '../services'
-import { attachToTicket } from '../services/live/support'
+import { attachToTicket, loadHelp, type HelpAnswer, type HelpTopic } from '../services/live/support'
 import { ReadOnlyField } from './auth'
 import { listDevices, signOutDevice, type SignedInDevice } from '../services/live/sessions'
 import type { DoctorNotification, Mode, NotificationCategory, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
@@ -1176,6 +1176,23 @@ const FAQS = [
   { q: 'Can I consult outside my listed availability?', a: 'Yes, by adding a session on the Edit schedule screen. Patients only see open slots within your sessions.' },
 ]
 
+/** Live: the help centre's topics and answers for doctors, from the server (none shown until they load). */
+function useLiveHelp() {
+  const [help, setHelp] = React.useState<{ topics: HelpTopic[]; faqs: HelpAnswer[]; state: 'loading' | 'idle' | 'error' }>({ topics: [], faqs: [], state: LIVE ? 'loading' : 'idle' })
+  React.useEffect(() => {
+    if (!LIVE) return
+    let alive = true
+    loadHelp().then(
+      (h) => alive && setHelp({ ...h, state: 'idle' }),
+      () => alive && setHelp((x) => ({ ...x, state: 'error' })),
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
+  return help
+}
+
 /** Live: what the ticket screen shows when the ticket isn't loaded (none yet, or after sign-out). */
 const NO_TICKET: SupportTicket = { id: '', subject: '', status: 'open', priority: '', created: '', updated: '', thread: [] }
 
@@ -1188,8 +1205,15 @@ export function SupportScreen() {
   const [faq, setFaq] = React.useState<(typeof FAQS)[number] | null>(null)
   const feePct = useEarnings((st) => st.commissionPct)
   const needle = query.trim().toLowerCase()
-  const topics = supportTopics.filter((t) => !needle || t.title.toLowerCase().includes(needle) || t.body.toLowerCase().includes(needle))
-  const faqs = FAQS.filter((f) => !needle || f.q.toLowerCase().includes(needle) || f.a.toLowerCase().includes(needle))
+  // Live: topics and answers are the server's (the demo's are the blueprint's); a topic narrows the answers.
+  const help = useLiveHelp()
+  const [topic, setTopic] = React.useState<string | null>(null)
+  const topicRows = LIVE
+    ? help.topics.map((t) => ({ id: t.title, title: t.title, body: `${t.articles} answer${t.articles === 1 ? '' : 's'}`, articles: 0 }))
+    : supportTopics
+  const topics = topicRows.filter((t) => !needle || t.title.toLowerCase().includes(needle) || t.body.toLowerCase().includes(needle))
+  const faqSource = LIVE ? help.faqs.filter((f) => !topic || f.topic === topic) : FAQS
+  const faqs = faqSource.filter((f) => !needle || f.q.toLowerCase().includes(needle) || f.a.toLowerCase().includes(needle))
   const ticket = tickets[0]
   const openTicket = (id: string) => {
     select({ ticketId: id })
@@ -1240,20 +1264,23 @@ export function SupportScreen() {
                 subtitle={t.body}
                 trailing={
                   <Span className="flex-row items-center gap-2">
-                    <Span className="text-caption text-ink-400">{t.articles}</Span>
+                    {/* Live: there's no help-article library behind these topics (they open a ticket), so no counts. */}
+                    {!LIVE && <Span className="text-caption text-ink-400">{t.articles}</Span>}
                     <ChevronRight className="h-[17px] w-[17px] text-ink-300" />
                   </Span>
                 }
                 last={i === arr.length - 1}
-                onClick={() => setCreating({ subject: `${t.title}: ` })}
+                onClick={() => (LIVE ? setTopic((cur) => (cur === t.title ? null : t.title)) : setCreating({ subject: `${t.title}: ` }))}
               />
             ))}
           </Group>
-          {topics.length === 0 && <P className="py-3 text-center text-body text-ink-400">No matching topics.</P>}
+          {LIVE && help.state === 'loading' && <P className="py-3 text-center text-body text-ink-400">Loading help topics…</P>}
+          {LIVE && help.state === 'error' && <P className="py-3 text-center text-body text-critical-600">Couldn’t load help topics. Go back and open Support again, or create a ticket.</P>}
+          {topics.length === 0 && help.state === 'idle' && <P className="py-3 text-center text-body text-ink-400">No matching topics.</P>}
         </Div>
 
         <Div className="mt-5">
-          <SectionHeader title="Common questions" className="!px-0 pb-2.5" />
+          <SectionHeader title={LIVE && topic ? `Common questions · ${topic}` : 'Common questions'} className="!px-0 pb-2.5" />
           <Group>
             {faqs.map((f, i, arr) => (
               <ListRow key={f.q} title={<Span className="text-body">{f.q}</Span>} last={i === arr.length - 1} onClick={() => setFaq(f)} />

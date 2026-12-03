@@ -1,6 +1,6 @@
 import type { ProfileService } from '../profile';
 import type { DoctorProfile, PickedFile, Qualification } from '../../types';
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import { api, upload } from './http';
 import { loadProfile } from './sync-account';
 

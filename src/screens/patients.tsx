@@ -29,7 +29,7 @@ import { countAwaiting, filterPatients, useRecords, type PatientFilter } from '.
 import { useSelection } from '../store/selection'
 import { showToast } from '../store/toast'
 import { LIVE } from '../services/config'
-import { ServiceError } from '../services/mock'
+import { ServiceError } from '../services/errors'
 import { loadPatient, patientDocumentPath } from '../services/live/sync-records'
 import { openFile } from '../store/fileViewer'
 import type { Report } from '../types'

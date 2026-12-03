@@ -39,12 +39,17 @@ const OUT_OF_RANGE = new Set(['high', 'low', 'critical'])
 
 /** Live: the report is fetched when opened (each read is logged on the server). */
 export function ReportDetailScreen() {
-  const reportId = useSelection((st) => st.reportId) ?? REPORT_DEFAULT_ID
+  // Live: only the report the doctor opened, never the demo's default one.
+  const reportId = useSelection((st) => st.reportId) ?? (LIVE ? '' : REPORT_DEFAULT_ID)
   const loaded = useRecords((st) => Boolean(st.reportDetails[reportId]))
   const [failed, setFailed] = React.useState<string | null>(null)
   React.useEffect(() => {
     if (!LIVE) return
     setFailed(null)
+    if (!reportId) {
+      setFailed('No report was chosen. Go back and open it again.')
+      return
+    }
     loadReport(reportId).catch((e: unknown) => setFailed(e instanceof Error ? e.message : 'Couldn’t load the report'))
   }, [reportId])
   if (LIVE && !loaded) {
@@ -66,8 +71,9 @@ export function ReportDetailScreen() {
 
 function ReportDetailBody() {
   const nav = useNav()
-  const reportId = useSelection((st) => st.reportId) ?? REPORT_DEFAULT_ID
-  const r = useRecords((st) => st.reportDetails[reportId] ?? st.reportDetails[REPORT_DEFAULT_ID])
+  const reportId = useSelection((st) => st.reportId) ?? (LIVE ? '' : REPORT_DEFAULT_ID)
+  // Live: the body renders only once this report is loaded (ReportDetailScreen), so no fallback.
+  const r = useRecords((st) => LIVE ? st.reportDetails[reportId] : (st.reportDetails[reportId] ?? st.reportDetails[REPORT_DEFAULT_ID]))
   const status = useRecords((st) => st.reports.find((x) => x.id === reportId))
   const p = useRecords((st) => st.patientById(r.patientId))
   const markReviewed = useRecords((st) => st.markReportReviewed)

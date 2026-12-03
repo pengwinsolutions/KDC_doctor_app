@@ -1,5 +1,5 @@
 import { knownMedicine } from '../../domain/medicines';
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import type { PrescriptionsService } from '../prescriptions';
 import type { Prescription } from '../../types';
 import { api } from './http';

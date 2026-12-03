@@ -8,7 +8,7 @@
  *   Keychain. An expired access token is refreshed once (one refresh at a time),
  *   and a session that can't be refreshed ends once. An outage never signs out.
  */
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import { API_CONFIG } from '../config';
 import { useSession } from '../../store/session';
 import { isOffline } from '../../store/connectivity';
@@ -17,24 +17,32 @@ import type { PickedFile } from '../../types';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
+/** True when the app talks to a backend on this computer (Metro's `start:local`, an emulator, a forwarded device). */
+export const isLocalApi = (baseUrl: string) => /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(\/|$)/i.test(baseUrl);
+
 /**
- * The request never reached the server (no network, wrong address, timeout). Development
- * builds name the address, since there the usual cause is a backend that isn't running or
- * an Android device without the port forwarded.
+ * The request never reached the server (no network, wrong address, timeout). Only against a
+ * backend on this computer does the message name the address and how to start it; against the
+ * KDC+ server doctors see plain words, never a URL or a developer command.
  */
-export const OFFLINE = __DEV__
-  ? `Can’t reach the KDC+ server at ${API_CONFIG.baseUrl}. Start the backend (npm run start:dev in KDC_backend); on an Android device, also run npm run api:reverse.`
-  : 'Can’t reach KDC+. Check your connection and try again.';
+export const unreachableMessage = (baseUrl: string = API_CONFIG.baseUrl) =>
+  isLocalApi(baseUrl)
+    ? `Can’t reach the KDC+ server at ${baseUrl}. Start the backend (npm run start:dev in KDC_backend); on an Android device, also run npm run api:reverse.`
+    : 'Can’t connect. Check your internet connection and try again.';
 /** The phone itself has no internet (NetInfo says so): the same words in every build. */
 export const NO_INTERNET = 'You’re offline. Check your Wi‑Fi or mobile data and try again.';
 
 /** A request that never reached the server: no internet, or the server couldn't be reached. */
 function unreachable(): ServiceError {
-  return new ServiceError('unavailable', isOffline() ? NO_INTERNET : OFFLINE);
+  return new ServiceError('unavailable', isOffline() ? NO_INTERNET : unreachableMessage());
 }
 
-/** The server answered but failed (5xx): the connection is fine, so don't send people to check it. */
-const SERVER_DOWN = 'KDC+ is having trouble right now. Please try again in a few minutes.';
+/**
+ * The server answered but failed: a 5xx, or a page that isn't the API's JSON (the host's own
+ * "503 Service Unavailable" HTML while the backend is down, a proxy's error page). The
+ * connection is fine, so don't send people to check it.
+ */
+export const SERVER_DOWN = 'KDC+ is temporarily unavailable. Please try again in a few minutes.';
 const SESSION_ENDED = 'Your session has ended. Please sign in again.';
 
 let onSessionEnded: (() => void) | null = null;
@@ -61,6 +69,16 @@ interface Envelope<T> {
   errors?: Record<string, string[]> | null;
 }
 
+/** The API's envelope, or null when the reply isn't one (an HTML error page, an empty or cut-off body). */
+async function readEnvelope<T>(r: { json: () => Promise<unknown> }): Promise<Envelope<T> | null> {
+  try {
+    const json = await r.json();
+    return json && typeof json === 'object' && !Array.isArray(json) ? (json as Envelope<T>) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function http<T>(method: Method, path: string, body: unknown, token: string | null): Promise<{ status: number; json: Envelope<T> | null }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -68,14 +86,21 @@ async function http<T>(method: Method, path: string, body: unknown, token: strin
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), API_CONFIG.timeoutMs);
   try {
-    const r = await fetch(`${API_CONFIG.baseUrl}/${path.replace(/^\/+/, '')}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctrl.signal });
-    return { status: r.status, json: (await r.json().catch(() => null)) as Envelope<T> | null };
-  } catch {
-    throw unreachable();
+    let r: Response;
+    try {
+      r = await fetch(`${API_CONFIG.baseUrl}/${path.replace(/^\/+/, '')}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+    } catch {
+      throw unreachable();
+    }
+    // A reply that isn't JSON (e.g. the host's HTML 503 page) never surfaces as a parse error.
+    return { status: r.status, json: await readEnvelope<T>(r) };
   } finally {
     clearTimeout(timer);
   }
 }
+
+/** A successful status, with the API's envelope (a 2xx HTML page from a proxy or captive portal is not a success). */
+const succeeded = (res: { status: number; json: Envelope<unknown> | null }) => res.status >= 200 && res.status < 300 && (res.json !== null || res.status === 204);
 
 let refreshing: Promise<string | null> | null = null;
 
@@ -130,8 +155,9 @@ export async function endSession(tokenAtSignOut?: string | null) {
 const CODES: Record<number, string> = { 400: 'invalid', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 413: 'too_large', 415: 'unsupported', 422: 'invalid', 429: 'rate_limited' };
 
 function failure(status: number, json: Envelope<unknown> | null): ServiceError {
-  // 503 carries the server's own words for maintenance; other failures get a plain apology.
-  if (status >= 500 || !json) return new ServiceError('unavailable', (status === 503 && json?.message) || SERVER_DOWN);
+  // A 503 in the API's envelope carries the server's own words for maintenance; any other 5xx, or a
+  // reply that isn't the API's JSON (an HTML error page), gets a plain "temporarily unavailable".
+  if (status >= 500 || !json) return new ServiceError('unavailable', (status === 503 && typeof json?.code === 'number' && json.message) || SERVER_DOWN);
   const [field, messages] = Object.entries(json.errors ?? {})[0] ?? [];
   // 429: the server says how long to wait ("Please wait 23 seconds…", "Try again in 15 minutes.").
   const message = status === 429 ? json.message || 'Too many attempts. Please wait a moment and try again.' : (messages?.[0] ?? json.message ?? SERVER_DOWN);
@@ -148,7 +174,7 @@ export async function request<T = unknown>(method: Method, path: string, body?: 
   if (auth && opts.refresh === false) {
     if (!token) throw new ServiceError('session_ended', SESSION_ENDED);
     const once = await http<T>(method, path, body, token);
-    if (once.status >= 200 && once.status < 300) return once.json?.data as T;
+    if (succeeded(once)) return once.json?.data as T;
     throw failure(once.status, once.json);
   }
   if (auth && !token) token = await refreshSession();
@@ -169,7 +195,7 @@ export async function request<T = unknown>(method: Method, path: string, body?: 
       throw new ServiceError('session_ended', SESSION_ENDED);
     }
   }
-  if (res.status >= 200 && res.status < 300) return res.json?.data as T;
+  if (succeeded(res)) return res.json?.data as T;
   throw failure(res.status, res.json);
 }
 
@@ -180,6 +206,15 @@ export const api = {
   patch: <T = unknown>(path: string, body: unknown = {}) => request<T>('PATCH', path, body),
   del: <T = unknown>(path: string) => request<T>('DELETE', path),
 };
+
+function parseEnvelope<T>(text: string): Envelope<T> | null {
+  try {
+    const json: unknown = JSON.parse(text);
+    return json && typeof json === 'object' && !Array.isArray(json) ? (json as Envelope<T>) : null;
+  } catch {
+    return null;
+  }
+}
 
 const MIME: Record<string, string> = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp' };
 
@@ -204,13 +239,7 @@ export async function upload(purpose: string, file: PickedFile, onProgress?: (pc
       xhr.timeout = 120_000;
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
       xhr.onload = () => {
-        let json: Envelope<UploadedFile> | null = null;
-        try {
-          json = JSON.parse(xhr.responseText);
-        } catch {
-          json = null;
-        }
-        resolve({ status: xhr.status, json });
+        resolve({ status: xhr.status, json: parseEnvelope<UploadedFile>(xhr.responseText) });
       };
       xhr.onerror = () => reject(unreachable());
       xhr.ontimeout = () => reject(unreachable());
@@ -290,7 +319,7 @@ export async function download(path: string, opts: { timeoutMs?: number } = {}):
     res = await get(token);
   }
   if (res.status < 200 || res.status >= 300) {
-    const json = (await res.json().catch(() => null)) as Envelope<unknown> | null;
+    const json = await readEnvelope<unknown>(res);
     if (res.status === 401) {
       sessionEnded();
       throw new ServiceError('session_ended', SESSION_ENDED);

@@ -12,7 +12,7 @@ import { useConsultation } from '../../store/consultation';
 import { useSelection } from '../../store/selection';
 import { showToast } from '../../store/toast';
 import { minutesOf, TODAY_KEY } from '../../utils/date';
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import { addBlockLive } from './availability';
 import { api } from './http';
 import { loadAppointments, loadBlocks, loadSchedule as loadAll } from './sync-schedule';

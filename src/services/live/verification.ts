@@ -1,5 +1,5 @@
 import type { VerificationService } from '../verification';
-import { ServiceError } from '../mock';
+import { ServiceError } from '../errors';
 import { api, request, upload } from './http';
 import { formatSize, loadVerification } from './sync-account';
 

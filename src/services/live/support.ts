@@ -1,6 +1,6 @@
 import type { SupportService } from '../support';
 import type { PickedFile } from '../../types';
-import { api, upload } from './http';
+import { api, request, upload } from './http';
 import { loadTicket } from './sync-account';
 
 /** Support tickets (/me/support-tickets). The app's form has no topic picker, so tickets are filed under "Other". */
@@ -21,4 +21,29 @@ export async function attachToTicket(ticketId: string, file: PickedFile): Promis
   const uploaded = await upload('ticket_attachment', file);
   await api.post(`me/support-tickets/${encodeURIComponent(ticketId)}/messages`, { text: `Attached ${file.name}`, attachments: [uploaded.id] });
   await loadTicket(ticketId);
+}
+
+/** A help topic and how many answers it holds (GET /public/faq-topics?app=doctor). */
+export interface HelpTopic {
+  title: string;
+  articles: number;
+}
+/** One answered question for doctors (GET /public/faqs?app=doctor), managed by operations in the admin panel. */
+export interface HelpAnswer {
+  id: string;
+  q: string;
+  a: string;
+  topic: string;
+}
+
+/** The doctors' help centre from the server: topics and their answers. No sign-in needed. */
+export async function loadHelp(): Promise<{ topics: HelpTopic[]; faqs: HelpAnswer[] }> {
+  const [topics, faqs] = await Promise.all([
+    request<HelpTopic[] | null>('GET', 'public/faq-topics?app=doctor', undefined, { auth: false }),
+    request<{ id: string; question: string; answer: string; topic: string }[] | null>('GET', 'public/faqs?app=doctor', undefined, { auth: false }),
+  ]);
+  return {
+    topics: (topics ?? []).map((t) => ({ title: t.title, articles: Number(t.articles) || 0 })),
+    faqs: (faqs ?? []).map((f) => ({ id: f.id, q: f.question, a: f.answer, topic: f.topic })),
+  };
 }

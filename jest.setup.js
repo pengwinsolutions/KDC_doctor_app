@@ -57,7 +57,7 @@ jest.mock('react-native-keychain', () => {
 jest.mock('./src/services/config', () => {
   const live = Boolean(process.env.DOCTOR_LIVE_URL);
   return {
-    API_CONFIG: { useMock: !live, baseUrl: process.env.DOCTOR_LIVE_URL ?? 'https://api.kdcplus.in/api/v1', timeoutMs: 20000 },
+    API_CONFIG: { useMock: !live, baseUrl: process.env.DOCTOR_LIVE_URL ?? 'https://api.kdcplus.com/api/v1', timeoutMs: 20000 },
     LIVE: live,
   };
 });

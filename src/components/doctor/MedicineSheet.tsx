@@ -9,6 +9,7 @@ import { StatusBadge } from '../ui/Display'
 import { checkAllergies } from '../../domain/allergy'
 import { DOSAGE_OPTIONS, DURATION_OPTIONS, FOOD_OPTIONS, FREQUENCY_OPTIONS, saltsOf, searchMedicines, toPrescribed, tpgBlock, tpgLabel, useMedicineSearch } from '../../domain/medicines'
 import { MEDICINE_CATALOG } from '../../mock-data/medicines'
+import { LIVE } from '../../services/config'
 import type { AllergyConflict, CatalogMedicine, Mode, PrescribedMedicine } from '../../types'
 import { allergyOverrideSchema, medicineSchema, type MedicineForm } from '../../validation/schemas'
 import { useController, type Control } from 'react-hook-form'
@@ -55,7 +56,8 @@ export function MedicineSheet({
   })
 
   const details = editing ?? (selected ? toPrescribed(selected) : undefined)
-  const contents = selected ?? (editing ? MEDICINE_CATALOG.find((m) => m.name === editing.name) : undefined)
+  // Live: the composition comes from the pharmacy's catalogue (searched) or the prescription itself, never the demo list.
+  const contents = selected ?? (editing && !LIVE ? MEDICINE_CATALOG.find((m) => m.name === editing.name) : undefined)
   const conflicts = details
     ? checkAllergies({ name: details.name, strength: details.strength, salts: contents?.salts ?? saltsOf(details) }, allergies)
     : []
