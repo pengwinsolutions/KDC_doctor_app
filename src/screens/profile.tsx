@@ -592,23 +592,6 @@ export function FeesScreen() {
 
 /* ============================================ 38 — Clinic information === */
 
-/**
- * The week as the clinic screen shows it: days with the same hours run together
- * ("Monday – Friday"), days off read "Closed". Empty when nothing is set yet.
- */
-function groupTimings(week: { day: string; on: boolean; sessions: { from: string; to: string }[] }[]): { days: string; hours: string; closed: boolean }[] {
-  if (!week.some((d) => d.on && d.sessions.length)) return []
-  const hoursOf = (d: (typeof week)[number]) => (d.on && d.sessions.length ? d.sessions.map((s) => `${s.from} – ${s.to}`).join(', ') : 'Closed')
-  const out: { first: string; last: string; hours: string }[] = []
-  for (const d of week) {
-    const hours = hoursOf(d)
-    const prev = out[out.length - 1]
-    if (prev && prev.hours === hours) prev.last = d.day
-    else out.push({ first: d.day, last: d.day, hours })
-  }
-  return out.map((g) => ({ days: g.first === g.last ? g.first : `${g.first} – ${g.last}`, hours: g.hours, closed: g.hours === 'Closed' }))
-}
-
 /** Inside a phone field: "7/10" while typing, a tick once it has all 10 digits. */
 function PhoneCount({ value }: { value: string }) {
   const n = mobileInput(value ?? '').length
@@ -637,8 +620,6 @@ export function ClinicScreen() {
     acceptsInPerson: doctor.acceptsInPerson,
   })
   const { field: acceptsInPerson } = useController({ control: form.control, name: 'acceptsInPerson' })
-  const week = useAvailability((st) => st.week)
-  const timings = groupTimings(week)
   const save = form.handleSubmit(async (v) => {
     try {
       await saveProfile(v)
@@ -712,42 +693,6 @@ export function ClinicScreen() {
               suffix={<PhoneCount value={form.watch('clinicPhone')} />}
             />
           </Div>
-        </Card>
-
-        {/* The doctor's real weekly hours (Availability), the same ones patients book from. */}
-        <Card elevation="tile">
-          <Div className="mb-2.5 flex-row items-center justify-between">
-            <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation timings</P>
-            <Btn onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })} className="tap flex-row items-center gap-1" accessibilityLabel="Edit consultation timings">
-              <Pencil className="h-[13px] w-[13px] text-brand-600" strokeWidth={2.4} />
-              <Span className="text-body-sm font-bold text-brand-600">Edit timings</Span>
-            </Btn>
-          </Div>
-          {timings.length ? (
-            <Div className="gap-2">
-              {timings.map((x) => (
-                <Btn
-                  key={x.days}
-                  onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })}
-                  accessibilityLabel={`${x.days}: ${x.hours}. Edit`}
-                  className={`tap flex-row items-center gap-3 rounded-[10px] px-3.5 py-2.5 ${x.closed ? 'bg-ink-50' : 'bg-brand-50'}`}
-                >
-                  <Clock className={`h-[14px] w-[14px] shrink-0 ${x.closed ? 'text-ink-400' : 'text-brand-600'}`} strokeWidth={2.2} />
-                  <Div className="min-w-0 flex-1 items-start">
-                    <P className="text-left text-body-sm font-semibold text-ink-900">{x.days}</P>
-                    <P className={`mt-0.5 text-left text-caption tabular-nums ${x.closed ? 'text-ink-400' : 'text-ink-600'}`}>{x.hours}</P>
-                  </Div>
-                  <ChevronRight className="h-[16px] w-[16px] shrink-0 text-ink-300" strokeWidth={2.4} />
-                </Btn>
-              ))}
-            </Div>
-          ) : (
-            <Btn onPress={() => nav.navigate('dr-edit-availability', { from: 'dr-clinic' })} className="tap flex-row items-center gap-3 rounded-[10px] bg-caution-50 px-3.5 py-3">
-              <Clock className="h-[15px] w-[15px] shrink-0 text-caution-600" strokeWidth={2.2} />
-              <P className="flex-1 text-left text-body-sm text-ink-700">No timings yet. Set the days and hours you consult.</P>
-              <ChevronRight className="h-[16px] w-[16px] shrink-0 text-ink-400" strokeWidth={2.4} />
-            </Btn>
-          )}
         </Card>
 
         <Card elevation="tile">

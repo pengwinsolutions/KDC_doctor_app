@@ -7,6 +7,7 @@ import { useNav } from '../../navigation/navigation'
 import { useVerification } from '../../store/verification'
 import { useDoctor } from '../../store/doctor'
 import { useBank } from '../../store/bank'
+import { useAvailability } from '../../store/availability'
 import { showToast } from '../../store/toast'
 import { ServiceError } from '../../services'
 import { LIVE } from '../../services/config'
@@ -57,6 +58,8 @@ function useChecklist(): { items: Item[]; allDone: boolean } {
   const hasBank = useBank((s) => s.hasAccount)
   const bankFailure = useBank((s) => s.failure)
   const bank = useBank((s) => s.bank)
+  const week = useAvailability((s) => s.week)
+  const workingDays = week.filter((d) => d.on && d.sessions.length).length
   const has = (row: NonNullable<ReturnType<typeof missingItemRow>>) => missing.some((m) => missingItemRow(m) === row)
   const needed = documents.filter((d) => d.state === 'missing' || d.state === 'rejected').length
   const uploaded = documents.length - needed
@@ -98,6 +101,15 @@ function useChecklist(): { items: Item[]; allDone: boolean } {
       done: Boolean(address?.trim()),
       Icon: MapPin,
       open: () => nav.navigate('dr-clinic'),
+    },
+    {
+      // Its own step: the weekly days and hours patients book from (the Edit schedule screen).
+      key: 'timings',
+      title: 'Consultation timings',
+      detail: workingDays ? `${workingDays} working day${workingDays > 1 ? 's' : ''} set` : 'The days and hours patients can book you',
+      done: workingDays > 0,
+      Icon: Clock,
+      open: () => nav.navigate('dr-edit-availability', { from: 'dr-home' }),
     },
     {
       key: 'fees',

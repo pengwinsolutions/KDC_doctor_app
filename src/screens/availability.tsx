@@ -22,7 +22,7 @@ import { Card, Divider, SectionHeader, StatusBadge } from '../components/ui/Disp
 import { Banner, ModalSheet } from '../components/ui/Feedback'
 import { FieldError, useZodForm } from '../components/ui/Form'
 import { MODE } from '../components/doctor/index'
-import { blockReasons, rupee } from '../mock-data/mock'
+import { blockReasons } from '../mock-data/mock'
 import { useNav } from '../navigation/navigation'
 import { useController } from 'react-hook-form'
 import { useAppointments } from '../store/appointments'
@@ -258,13 +258,13 @@ export function EditAvailabilityScreen() {
     breakFrom: storeBreakFrom,
     breakTo: storeBreakTo,
     duration: storeDuration,
-    modesOffered: storeModes,
+    // No longer edited here (Consultation fees decides the types), so never start with an empty, unfixable value.
+    modesOffered: storeModes.length ? storeModes : ['video', 'audio', 'clinic'],
   })
   const { field: days, fieldState: daysState } = useController({ control: form.control, name: 'days' })
   const { field: breakFrom } = useController({ control: form.control, name: 'breakFrom' })
   const { field: breakTo, fieldState: breakState } = useController({ control: form.control, name: 'breakTo' })
   const { field: duration } = useController({ control: form.control, name: 'duration' })
-  const { field: modes, fieldState: modesState } = useController({ control: form.control, name: 'modesOffered' })
 
   const week: WorkingDay[] = days.value
   const current = week[editing]
@@ -289,7 +289,6 @@ export function EditAvailabilityScreen() {
       modes: current.modes.length ? current.modes : (template?.modes ?? current.modes),
     })
   }
-  const toggleMode = (m: Mode) => modes.onChange(modes.value.includes(m) ? modes.value.filter((x: Mode) => x !== m) : [...modes.value, m])
 
   const dayErrors = (daysState.error as any)?.[editing]
   const sessionError = (i: number) => dayErrors?.sessions?.[i]?.message as string | undefined
@@ -313,8 +312,9 @@ export function EditAvailabilityScreen() {
   }
   const [saving, setSaving] = React.useState(false)
   const submit = form.handleSubmit(async (v) => {
-    // Every working day takes the consultation types offered here that can actually be booked.
-    const offered = v.modesOffered.filter(bookable)
+    // Every working day takes the consultation types the doctor offers on Consultation fees (switched on, with a fee);
+    // they are chosen there only, not on this screen.
+    const offered = (LIVE ? (['video', 'audio', 'clinic'] as Mode[]) : v.modesOffered).filter(bookable)
     if (!offered.length) {
       showToast('Set your consultation fees first', 'critical', 'Patients can book only the types you offer with a fee. Opening Consultation fees.')
       nav.navigate('dr-fees')
@@ -337,7 +337,8 @@ export function EditAvailabilityScreen() {
     }
     showToast('Schedule saved')
     // Opened from the clinic screen: back there, where the new hours now show.
-    if (nav.from === 'dr-clinic') nav.back()
+    // Opened from the registration checklist (Home) or another screen: back there once saved.
+    if (nav.from === 'dr-clinic' || nav.from === 'dr-home') nav.back()
     else nav.navigate('dr-availability')
   }, onInvalid)
 
@@ -451,36 +452,6 @@ export function EditAvailabilityScreen() {
             ))}
           </Div>
           <P className="mt-2.5 text-caption text-ink-400">Determines how many slots each session generates.</P>
-        </Card>
-
-        <Card elevation="tile">
-          <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation types offered</P>
-          <Div className="gap-2">
-            {(['video', 'audio', 'clinic'] as const).map((m) => {
-              const { Icon, full } = MODE[m]
-              return (
-                <Div key={m} className="flex-row items-center gap-3 rounded-[11px] bg-ink-50 px-3.5 py-3">
-                  <Icon className="h-[16px] w-[16px] shrink-0 text-ink-600" strokeWidth={2.2} />
-                  <Div className="min-w-0 flex-1">
-                    <P className="truncate text-body-lg font-semibold text-ink-900">{full}</P>
-                    {bookable(m) ? (
-                      <P className="text-caption text-ink-400">{rupee(fees[m])} per consultation</P>
-                    ) : (
-                      <P className="text-caption text-caution-700">No fee set yet: patients can’t book it</P>
-                    )}
-                  </Div>
-                  {bookable(m) ? (
-                    <Toggle on={modes.value.includes(m)} onClick={() => toggleMode(m)} />
-                  ) : (
-                    <Btn onPress={() => nav.navigate('dr-fees')} className="tap rounded-chip bg-white px-3 py-1.5 ring-1 ring-inset ring-ink-200" accessibilityLabel={`Set a fee for ${full}`}>
-                      <Span className="text-caption font-bold text-brand-600">Set fee</Span>
-                    </Btn>
-                  )}
-                </Div>
-              )
-            })}
-          </Div>
-          <FieldError message={modesState.error?.message} />
         </Card>
 
         <Banner
