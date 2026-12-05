@@ -252,6 +252,7 @@ export function EditAvailabilityScreen() {
   const bookable = (m: Mode) => !LIVE || (modesEnabled[m] && fees[m] > 0)
   const appointments = useAppointments((st) => st.appointments)
   const [editing, setEditing] = React.useState(0)
+  const [copyTo, setCopyTo] = React.useState<number[]>([])
 
   const form = useZodForm<ScheduleForm>(scheduleSchema, {
     days: storeWeek,
@@ -278,7 +279,23 @@ export function EditAvailabilityScreen() {
   }
   const removeSession = (i: number) => updateDay({ sessions: current.sessions.filter((_, j) => j !== i) })
   /* Tapping a day only selects it for editing; whether it is a working day is its own switch. */
-  const pressDay = (i: number) => setEditing(i)
+  const pressDay = (i: number) => {
+    setEditing(i)
+    setCopyTo([])
+  }
+  /* Several days at once: copy the day being edited (its sessions) to the days picked here, switching them on. */
+  const toggleCopy = (i: number) => setCopyTo((xs) => (xs.includes(i) ? xs.filter((x) => x !== i) : [...xs, i]))
+  const pickPreset = (indexes: number[]) => setCopyTo(indexes.filter((i) => i !== editing))
+  const applyCopy = () => {
+    if (!copyTo.length) return
+    days.onChange(
+      week.map((d, i) =>
+        copyTo.includes(i) ? { ...d, on: true, sessions: current.sessions.map((x) => ({ ...x })), modes: current.modes.length ? current.modes : d.modes } : d,
+      ),
+    )
+    showToast(`${current.day}’s hours copied to ${copyTo.length} ${copyTo.length === 1 ? 'day' : 'days'}`, 'success', 'Save the schedule to keep them.')
+    setCopyTo([])
+  }
   const setWorking = (on: boolean) => {
     if (!on) return updateDay({ on: false })
     // Switched on with no hours yet: start from another working day's hours (or a usual morning).
@@ -377,7 +394,7 @@ export function EditAvailabilityScreen() {
               )
             })}
           </Div>
-          <P className="mt-2 text-caption text-ink-400">Tap a day to set its hours. A dot marks a working day.</P>
+          <P className="mt-2 text-caption text-ink-400">Tap a day to set its hours, then copy them to other days below. A dot marks a working day.</P>
         </Card>
 
         <Card elevation="tile">
@@ -435,6 +452,53 @@ export function EditAvailabilityScreen() {
           </Div>
           <FieldError message={breakState.error?.message} />
         </Card>
+
+        {current.on && current.sessions.length > 0 && (
+          <Card elevation="tile">
+            <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Use these hours on other days</P>
+            <P className="mt-1 text-caption text-ink-400">
+              Select one or more days: they get {current.day}’s sessions and become working days.
+            </P>
+            <Div className="mt-3 flex-row gap-1.5">
+              {week.map((d, i) => {
+                const self = i === editing
+                const picked = copyTo.includes(i)
+                return (
+                  <Btn
+                    key={d.short}
+                    disabled={self}
+                    onPress={() => toggleCopy(i)}
+                    accessibilityLabel={`${d.day}${picked ? ', selected' : ''}`}
+                    className={`tap h-[40px] flex-1 items-center justify-center rounded-[10px] ${
+                      self ? 'bg-ink-50 opacity-50' : picked ? 'bg-brand-600 shadow-cta' : 'bg-white ring-1 ring-inset ring-ink-200'
+                    }`}
+                  >
+                    <Span className={`text-body-sm font-bold ${picked ? 'text-white' : 'text-ink-600'}`}>{d.short}</Span>
+                  </Btn>
+                )
+              })}
+            </Div>
+            <Div className="mt-2.5 flex-row flex-wrap gap-2">
+              {[
+                { label: 'Mon–Fri', days: [0, 1, 2, 3, 4] },
+                { label: 'Mon–Sat', days: [0, 1, 2, 3, 4, 5] },
+                { label: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
+              ].map((p) => (
+                <Btn key={p.label} onPress={() => pickPreset(p.days)} className="tap rounded-full bg-brand-50 px-3 py-1.5">
+                  <Span className="text-caption font-semibold text-brand-700">{p.label}</Span>
+                </Btn>
+              ))}
+              {copyTo.length > 0 && (
+                <Btn onPress={() => setCopyTo([])} className="tap rounded-full px-3 py-1.5">
+                  <Span className="text-caption font-semibold text-ink-500">Clear</Span>
+                </Btn>
+              )}
+            </Div>
+            <Button className="mt-3" variant="secondary" disabled={!copyTo.length} onClick={applyCopy}>
+              {copyTo.length ? `Copy to ${copyTo.length} ${copyTo.length === 1 ? 'day' : 'days'}` : 'Select days to copy to'}
+            </Button>
+          </Card>
+        )}
 
         <Card elevation="tile">
           <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation duration</P>
