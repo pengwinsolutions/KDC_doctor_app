@@ -621,11 +621,29 @@ export function ClinicScreen() {
   })
   const { field: acceptsInPerson } = useController({ control: form.control, name: 'acceptsInPerson' })
   const save = form.handleSubmit(async (v) => {
+    const { acceptsInPerson: inPerson, ...place } = v
+    // The address on its own first, so it's kept even when clinic visits can't be switched on yet
+    // (the server refuses in-person bookings without an in-clinic fee, and refuses the whole save with it).
     try {
-      await saveProfile(v)
+      await saveProfile(place)
     } catch (e) {
       showToast('Couldn’t save your clinic details', 'critical', e instanceof Error ? e.message : undefined)
       return
+    }
+    if (inPerson !== doctor.acceptsInPerson) {
+      try {
+        await saveProfile({ acceptsInPerson: inPerson })
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : ''
+        if (inPerson && /fee/i.test(reason)) {
+          showToast('Address saved', 'caution', 'Set your in-clinic fee to accept in-person bookings.')
+          nav.navigate('dr-fees')
+          return
+        }
+        showToast('Address saved, but in-person bookings weren’t switched on', 'caution', reason || undefined)
+        nav.back()
+        return
+      }
     }
     showToast('Clinic details saved')
     nav.back()
