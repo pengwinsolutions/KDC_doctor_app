@@ -332,41 +332,49 @@ export function PatientHistoryScreen() {
             </Div>
             <Div className="shrink-0 text-right">
               <P className="text-title-sm tabular-nums text-ink-900">{p.consults}</P>
-              <P className="text-caption text-ink-400">consults</P>
+              <P className="text-caption text-ink-400">{p.consults === 1 ? 'consult' : 'consults'}</P>
             </Div>
           </Div>
         </Card>
 
-        <Div className="relative">
-          {consultationHistory.map((c, i) => {
+        <P className="mb-2.5 mt-2 text-caption font-semibold uppercase tracking-[.06em] text-ink-400">Past consultations</P>
+        {consultationHistory.length === 0 && <P className="text-body text-ink-400">No consultations yet.</P>}
+        <Div className="gap-3">
+          {consultationHistory.map((c) => {
             const { Icon, full } = MODE[c.mode]
-            const last = i === consultationHistory.length - 1
             return (
-              <Div key={c.id} className="relative flex-row gap-3.5 pb-3.5">
-                {!last && <Span className="absolute left-[18px] top-[40px] w-[1.5px] rounded-full bg-ink-100" style={{ bottom: 0 }} />}
-                <Span className="relative z-10 flex-col h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[11px] bg-white shadow-tile border border-ink-100">
-                  <Icon className="h-[16px] w-[16px] text-brand-600" strokeWidth={2.1} />
-                </Span>
-                <Btn
-                  onPress={() => {
-                    useSelection.getState().select({ viewRxId: c.rxId })
-                    nav.navigate('dr-rx-review')
-                  }}
-                  className="tap min-w-0 flex-1 rounded-tile bg-white p-3.5 text-left shadow-tile"
-                >
-                  <Div className="flex-row items-baseline justify-between gap-3">
-                    <P className="text-title-sm tabular-nums text-ink-900">{c.date}</P>
-                    <Span className="shrink-0 text-caption tabular-nums text-ink-400">{c.duration}</Span>
+              <Btn
+                key={c.id}
+                onPress={() => {
+                  useSelection.getState().select({ viewRxId: c.rxId })
+                  nav.navigate('dr-rx-review')
+                }}
+                className="tap w-full rounded-tile bg-white p-4 text-left shadow-tile"
+              >
+                {/* Mode icon, date and type; duration on the right */}
+                <Div className="flex-row items-center gap-3">
+                  <Span className="h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[12px] bg-brand-50">
+                    <Icon className="h-[18px] w-[18px] text-brand-600" strokeWidth={2.1} />
+                  </Span>
+                  <Div className="min-w-0 flex-1">
+                    <P numberOfLines={1} className="text-title-sm tabular-nums text-ink-900">{c.date}</P>
+                    <P numberOfLines={1} className="mt-0.5 text-caption font-medium text-ink-500">{full}</P>
                   </Div>
-                  <P className="mt-0.5 text-caption font-medium text-ink-500">{full}</P>
-                  <P className="mt-2 text-body leading-[21px] text-ink-800">{c.summary}</P>
-                  <Div className="mt-2.5 flex-row items-center gap-2 border-t border-ink-100 pt-2.5">
-                    <FileText className="h-[13px] w-[13px] shrink-0 text-ink-400" strokeWidth={2.2} />
-                    <Span className="min-w-0 flex-1 truncate text-caption tabular-nums text-ink-500">{c.rxId}</Span>
-                    <Span className="shrink-0 text-caption font-bold text-brand-600">View</Span>
+                  <Span className="shrink-0 rounded-[8px] bg-ink-50 px-2 py-[3px] text-caption font-semibold tabular-nums text-ink-600">{c.duration}</Span>
+                </Div>
+
+                <P className="mt-3 text-body leading-[21px] text-ink-800">{c.summary}</P>
+
+                {/* Prescription issued at this consult */}
+                <Div className="mt-3 flex-row items-center gap-2 border-t border-ink-100 pt-3">
+                  <FileText className="h-[14px] w-[14px] shrink-0 text-ink-400" strokeWidth={2.2} />
+                  <P numberOfLines={1} className="min-w-0 flex-1 text-caption tabular-nums text-ink-500">{c.rxId}</P>
+                  <Div className="shrink-0 flex-row items-center gap-0.5">
+                    <P className="text-caption font-bold text-brand-600">View</P>
+                    <ChevronRight className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.4} />
                   </Div>
-                </Btn>
-              </Div>
+                </Div>
+              </Btn>
             )
           })}
         </Div>

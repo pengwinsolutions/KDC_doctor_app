@@ -341,18 +341,22 @@ export function Segmented({
 }) {
   const [current, select] = useLocal(value, onChange)
   return (
-    <Div className={`flex-row gap-1 rounded-ctl bg-ink-50 p-1 ${className}`}>
+    <Div className={`flex-row ${fit ? 'gap-1' : ''} rounded-ctl bg-ink-50 p-1 ${className}`}>
       {options.map((o) => (
         <Btn
           key={o.id}
           onPress={() => select(o.id)}
-          style={fit ? { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : undefined}
-          className={`tap ${fit ? 'whitespace-nowrap' : 'flex-1'} rounded-[11px] py-[9px] text-body-sm font-semibold  ${
+          // Not fitted: each segment is its label's width plus an equal share of the spare room,
+          // so the gaps between labels are even (equal widths left a wide gap after a short "Today").
+          style={fit ? { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : { flexGrow: 1, flexShrink: 1, flexBasis: 'auto', alignItems: 'center', justifyContent: 'center' }}
+          className={`tap ${fit ? 'whitespace-nowrap' : ''} rounded-[11px] px-1 py-[9px] text-body-sm font-semibold  ${
             current === o.id ? 'bg-white text-ink-900 shadow-tile' : 'text-ink-500'
           }`}
         >
-          {o.label}
-          {o.count !== undefined && <Span className="ml-1 opacity-60">{o.count}</Span>}
+          <P numberOfLines={1} className={`text-center text-[13px] font-semibold ${current === o.id ? 'text-ink-900' : 'text-ink-500'}`}>
+            {o.label}
+            {o.count !== undefined && <Span className="opacity-60"> {o.count}</Span>}
+          </P>
         </Btn>
       ))}
     </Div>

@@ -48,7 +48,8 @@ import type { Appointment, PendingAction } from '../types'
 
 const QUICK = [
   { label: 'Start consult', Icon: Play, screen: 'dr-waiting-room', accent: true },
-  { label: 'Appointments', Icon: CalendarDays, screen: 'dr-appointments' },
+  // Soft hyphen: on a narrow phone it breaks as "Appoint-ments", never mid-syllable.
+  { label: 'Appoint\u00ADments', Icon: CalendarDays, screen: 'dr-appointments' },
   { label: 'Patients', Icon: Users, screen: 'dr-patients' },
   { label: 'Availability', Icon: CalendarClock, screen: 'dr-availability' },
 ]
@@ -304,13 +305,18 @@ export function DoctorHomeScreen() {
                   strokeWidth={2.1}
                   fill={q.accent ? 'currentColor' : 'none'}
                 />
-                <Span
-                  className={`w-full text-center text-[10.5px] font-bold leading-[13px] ${
+                {/* Two lines kept for every label, so all four tiles are the same height; a long word hyphenates. */}
+                <P
+                  numberOfLines={2}
+                  textBreakStrategy="highQuality"
+                  android_hyphenationFrequency="full"
+                  style={{ minHeight: 26 }}
+                  className={`self-stretch text-center text-[10.5px] font-bold leading-[13px] ${
                     q.accent ? 'text-white' : 'text-ink-900'
                   }`}
                 >
                   {q.label}
-                </Span>
+                </P>
               </Btn>
             ))}
           </Div>

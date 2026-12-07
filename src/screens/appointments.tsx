@@ -36,7 +36,7 @@ import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppoi
 import { useEarnings } from '../store/earnings'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
-import { appointmentsForTab, appointmentsOnDay, blockedDayKeys, isToday, NO_FILTERS, tabCount, type ApptFilters, type ApptTab } from '../store/selectors'
+import { appointmentsForTab, appointmentsOnDay, blockedDayKeys, isToday, NO_FILTERS, type ApptFilters, type ApptTab } from '../store/selectors'
 import { showToast } from '../store/toast'
 import type { Appointment, Mode } from '../types'
 import { LIVE } from '../services/config'
@@ -104,8 +104,8 @@ export function AppointmentListScreen() {
         <Div className="px-5 pb-3.5">
           <Segmented
             options={[
-              { id: 'today', label: 'Today', count: tabCount(appointments, 'today') },
-              { id: 'upcoming', label: 'Upcoming', count: tabCount(appointments, 'upcoming') },
+              { id: 'today', label: 'Today' },
+              { id: 'upcoming', label: 'Upcoming' },
               { id: 'completed', label: 'Completed' },
               { id: 'cancelled', label: 'Cancelled' },
             ]}
@@ -116,6 +116,11 @@ export function AppointmentListScreen() {
       </Div>
 
       <Div className="gap-5 px-5 pb-[112px] pt-4">
+        {/* The count for the chosen tab, here rather than squeezed into the tab labels. */}
+        <P className="-mb-2 text-body-sm font-semibold text-ink-500">
+          {list.length} {list.length === 1 ? 'appointment' : 'appointments'}
+          {tab === 'today' ? ' today' : tab === 'upcoming' ? ' upcoming' : tab === 'completed' ? ' completed' : ' cancelled'}
+        </P>
         {list.length === 0 && (
           <Div className="pt-10">
             <StateBlock
@@ -403,38 +408,24 @@ export function AppointmentDetailScreen() {
           body={LIVE ? (a.mode === 'clinic' ? 'Mark the patient as arrived when they reach the clinic.' : 'The waiting room opens 10 minutes before the start time. You’ll see there when the patient joins.') : 'You will be notified the moment they enter the waiting room.'}
         />
 
-        {/* Secondary actions */}
+        {/* Secondary actions: tiles like the shortcuts above, so labels never break mid-word */}
         <Div className=" grid-cols-3 gap-2.5">
-          <Button
-            variant="tertiary"
-            size="md"
-            className="!px-2"
-            disabled={LIVE ? !canReschedule : closed}
-            onClick={() => setRescheduling(true)}
-            icon={<CalendarClock className="h-[15px] w-[15px]" strokeWidth={2.2} />}
-          >
-            Reschedule
-          </Button>
-          <Button
-            variant="tertiary"
-            size="md"
-            className="!px-2"
-            disabled={LIVE ? !canNoShow : closed}
-            onClick={() => nav.navigate('dr-st-noshow')}
-            icon={<UserX className="h-[15px] w-[15px]" strokeWidth={2.2} />}
-          >
-            No-show
-          </Button>
-          <Button
-            variant="tertiary"
-            size="md"
-            className="!px-2 !text-critical-600"
-            disabled={LIVE ? !canCancel : closed}
-            onClick={() => setConfirmCancel(true)}
-            icon={<XCircle className="h-[15px] w-[15px]" strokeWidth={2.2} />}
-          >
-            Cancel
-          </Button>
+          {[
+            // Live: the server says which actions this appointment allows now; demo: none once it's closed.
+            { label: 'Reschedule', Icon: CalendarClock, onPress: () => setRescheduling(true), danger: false, off: LIVE ? !canReschedule : closed },
+            { label: 'No-show', Icon: UserX, onPress: () => nav.navigate('dr-st-noshow'), danger: false, off: LIVE ? !canNoShow : closed },
+            { label: 'Cancel', Icon: XCircle, onPress: () => setConfirmCancel(true), danger: true, off: LIVE ? !canCancel : closed },
+          ].map((x) => (
+            <Btn
+              key={x.label}
+              disabled={x.off}
+              onPress={x.onPress}
+              className={`tap flex-col items-center gap-1.5 rounded-tile py-3 ${x.danger ? 'bg-critical-50' : 'bg-white shadow-tile'} ${x.off ? 'opacity-40' : ''}`}
+            >
+              <x.Icon className={`h-[17px] w-[17px] ${x.danger ? 'text-critical-600' : 'text-ink-600'}`} strokeWidth={2.1} />
+              <P numberOfLines={1} className={`text-[11px] font-bold ${x.danger ? 'text-critical-600' : 'text-ink-800'}`}>{x.label}</P>
+            </Btn>
+          ))}
         </Div>
       </Div>
 

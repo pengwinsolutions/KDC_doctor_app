@@ -173,6 +173,17 @@ export function PatientMeta({ patient, extra }: { patient: Patient; extra?: Reac
 
 /* ------------------------------------------------------- Appointment card */
 
+/** "08:30AM" / "08:30 AM" -> "8:30 AM" for the card's time row. */
+const clock = (t: string) => t.replace(/^0(?=\d:)/, '').replace(/\s*(AM|PM)$/i, ' $1')
+
+/** "11:33 – 11:48 AM" (AM/PM once when both share it), else "11:45 AM – 12:00 PM". */
+export function timeRange(start: string, end: string) {
+  const a = clock(start)
+  const b = clock(end)
+  const pa = a.slice(-2)
+  return pa === b.slice(-2) ? `${a.slice(0, -3)} – ${b}` : `${a} – ${b}`
+}
+
 /**
  * Time-first: the doctor scans the clock column, then the patient. A coloured
  * rail on the left encodes status without spending colour on the whole card.
@@ -205,32 +216,41 @@ export function ApptCard({
   return (
     <Div className="relative overflow-hidden rounded-tile bg-white shadow-tile">
       <Span className={`absolute inset-y-0 left-0 w-[3px] ${s.rail}`} />
-      <Btn onPress={onClick} className="tap flex-row w-full items-start gap-3.5 py-3.5 pl-4 pr-3.5 text-left">
-        {/* Clock column */}
-        <Div className="w-[62px] shrink-0 pt-[1px]">
-          <P className="whitespace-nowrap text-title-sm tabular-nums leading-none text-ink-900" style={{ marginRight: -14 }}>{appt.time.replace(' ', '')}</P>
-          {/* Live: still open from an earlier day, so the day matters more than the end time. */}
-          {isOpenFromEarlier(appt) ? (
-            <P className="mt-1 text-[10.5px] font-semibold tabular-nums text-caution-700">{shortDate(appt.dateKey)}</P>
-          ) : (
-            <P className="mt-1 text-[10.5px] tabular-nums text-ink-400">to {appt.endTime.replace(' ', '')}</P>
-          )}
+      <Btn onPress={onClick} className="tap w-full py-3.5 pl-[18px] pr-4 text-left">
+        {/* Time across the top, status on the right */}
+        <Div className="flex-row items-center justify-between gap-2">
+          <Div className="min-w-0 flex-1 flex-row items-center gap-2">
+            <Span className="h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full bg-brand-50">
+              <Clock className="h-[15px] w-[15px] text-brand-600" strokeWidth={2.4} />
+            </Span>
+            <P numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} className="min-w-0 flex-shrink text-[15px] font-bold tabular-nums text-ink-900">
+              {/* Live: still open from an earlier day, so the day matters more than the end time. */}
+              {isOpenFromEarlier(appt) ? (
+                <>
+                  {clock(appt.time)}
+                  <Span className="font-semibold text-caution-700"> · {shortDate(appt.dateKey)}</Span>
+                </>
+              ) : (
+                timeRange(appt.time, appt.endTime)
+              )}
+            </P>
+          </Div>
+          <StatusBadge tone={s.tone} dot={s.dotShape === 'dot'}>
+            {s.label}
+          </StatusBadge>
         </Div>
 
-        <Span className="mt-[3px] h-[34px] w-px shrink-0 bg-ink-100" />
+        <Span className="my-3 h-px w-full bg-ink-100" />
 
-        <PatientAvatar patient={p} size={38} />
-
-        <Div className="min-w-0 flex-1">
-          <P className="truncate text-title-sm text-ink-900">{p.name}</P>
-          <PatientMeta patient={p} extra={appt.isFollowUp ? 'Follow-up' : 'New visit'} />
-          {!dense && <P className="mt-1.5 line-clamp-1 text-body-sm leading-[18px] text-ink-500">{appt.reason}</P>}
-          <Div className="mt-2 flex-row items-center gap-2">
-            <ModeTag mode={appt.mode} />
-            <StatusBadge tone={s.tone} dot={s.dotShape === 'dot'}>
-              {s.label}
-            </StatusBadge>
+        {/* Patient below: avatar, name and details, consult mode on the right */}
+        <Div className="flex-row items-center gap-3">
+          <PatientAvatar patient={p} size={44} />
+          <Div className="min-w-0 flex-1">
+            <P numberOfLines={1} className="text-title-sm text-ink-900">{p.name}</P>
+            <PatientMeta patient={p} extra={appt.isFollowUp ? 'Follow-up' : 'New visit'} />
+            {!dense && <P className="mt-1 line-clamp-1 text-body-sm leading-[18px] text-ink-500">{appt.reason}</P>}
           </Div>
+          <ModeTag mode={appt.mode} />
         </Div>
       </Btn>
 
