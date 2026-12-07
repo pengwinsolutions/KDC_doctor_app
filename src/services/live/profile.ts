@@ -27,11 +27,12 @@ function body(p: Partial<DoctorProfile>) {
   if (p.fees !== undefined) {
     // Only the fees of the types offered: a type that's off keeps its (possibly empty) fee, which the
     // server would refuse below ₹100.
-    const on = p.modesEnabled ?? { video: true, audio: true, clinic: true };
-    const fees = Object.fromEntries((['video', 'audio', 'clinic'] as const).filter((m) => on[m] && p.fees![m] > 0).map((m) => [m, p.fees![m]]));
+    // Audio is no longer offered: its fee is never sent.
+    const on = p.modesEnabled ?? { video: true, audio: false, clinic: true };
+    const fees = Object.fromEntries((['video', 'clinic'] as const).filter((m) => on[m] && p.fees![m] > 0).map((m) => [m, p.fees![m]]));
     if (Object.keys(fees).length) out.fees = fees;
   }
-  if (p.modesEnabled !== undefined) out.modes = { ...p.modesEnabled };
+  if (p.modesEnabled !== undefined) out.modes = { ...p.modesEnabled, audio: false };
   else if (p.acceptsInPerson !== undefined) out.modes = { clinic: p.acceptsInPerson };
   if (p.freeFollowUp !== undefined) out.freeFollowUp = p.freeFollowUp;
   return out;

@@ -202,7 +202,13 @@ export function ApptCard({
   const p = useRecords((st) => st.patientById(appt.patientId))
   // A call that has ended but still needs notes isn't "in progress" any more.
   const notesPending = Boolean(appt.awaitingNotes)
-  const s = notesPending ? { label: 'Notes pending', tone: 'caution', rail: 'bg-caution-600', dotShape: 'dot' as const } : STATUS[appt.status]
+  // Booked on an earlier day and never closed: overdue, not "upcoming".
+  const overdue = appt.status === 'upcoming' && isOpenFromEarlier(appt)
+  const s = notesPending
+    ? { label: 'Notes pending', tone: 'caution', rail: 'bg-caution-600', dotShape: 'dot' as const }
+    : overdue
+      ? { label: 'Not closed', tone: 'caution', rail: 'bg-caution-600', dotShape: 'ring' as const }
+      : STATUS[appt.status]
   const { Icon } = MODE[appt.mode]
   const live = appt.status === 'waiting' || appt.status === 'in-progress'
   const strip = notesPending
@@ -391,7 +397,7 @@ export function PatientCard({ patient, onClick }: { patient: Patient; onClick?: 
 
 const REPORT_ICON = { 'Blood Tests': FlaskConical, Imaging: Scan, Other: FileText }
 
-export function ReportCard({ report, onClick }: { report: Report; onClick?: () => void }) {
+export function ReportCard({ report, patientName, onClick }: { report: Report; patientName?: string; onClick?: () => void }) {
   const Icon = REPORT_ICON[report.category]
   const tone = report.status === 'pending' ? 'neutral' : report.flagged > 0 ? 'caution' : 'success'
   const label = report.status === 'pending' ? 'Awaiting' : report.status === 'reviewed' ? 'Reviewed' : 'New'
@@ -411,7 +417,7 @@ export function ReportCard({ report, onClick }: { report: Report; onClick?: () =
           <StatusBadge tone={tone as any}>{label}</StatusBadge>
         </Div>
         <P className="mt-0.5 truncate text-caption text-ink-400">
-          {report.date} · {report.lab}
+          {patientName ? `${patientName} · ` : ''}{report.date} · {report.lab}
         </P>
         {report.flagged > 0 && (
           <P className="mt-1.5 flex-row items-center gap-1.5 text-caption font-semibold text-caution-700">

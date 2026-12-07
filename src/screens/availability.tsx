@@ -35,6 +35,7 @@ import { useSelection } from '../store/selection'
 import { affectedByBlock, bookedThisWeek, liveSlotSummary, slotSummary, todaysAppointments } from '../store/selectors'
 import { showToast } from '../store/toast'
 import type { Mode, WorkingDay } from '../types'
+import { OFFERED_MODES } from '../types'
 import { LIVE } from '../services/config'
 import { ServiceError } from '../services'
 import { addDays, dateOptions, daysBetween, keyOfLabel, longDate, shortDate, TIME_OPTIONS, TODAY_KEY, todayHeader } from '../utils/date'
@@ -255,12 +256,13 @@ export function EditAvailabilityScreen() {
   const [copyTo, setCopyTo] = React.useState<number[]>([])
 
   const form = useZodForm<ScheduleForm>(scheduleSchema, {
-    days: storeWeek,
+    // Audio is no longer offered: an older schedule's audio type is dropped.
+    days: storeWeek.map((d) => ({ ...d, modes: d.modes.filter((m) => m !== 'audio') })),
     breakFrom: storeBreakFrom,
     breakTo: storeBreakTo,
     duration: storeDuration,
     // No longer edited here (Consultation fees decides the types), so never start with an empty, unfixable value.
-    modesOffered: storeModes.length ? storeModes : ['video', 'audio', 'clinic'],
+    modesOffered: storeModes.some((m) => m !== 'audio') ? storeModes.filter((m) => m !== 'audio') : [...OFFERED_MODES],
   })
   const { field: days, fieldState: daysState } = useController({ control: form.control, name: 'days' })
   const { field: breakFrom } = useController({ control: form.control, name: 'breakFrom' })
@@ -331,7 +333,7 @@ export function EditAvailabilityScreen() {
   const submit = form.handleSubmit(async (v) => {
     // Every working day takes the consultation types the doctor offers on Consultation fees (switched on, with a fee);
     // they are chosen there only, not on this screen.
-    const offered = (LIVE ? (['video', 'audio', 'clinic'] as Mode[]) : v.modesOffered).filter(bookable)
+    const offered = (LIVE ? (OFFERED_MODES as Mode[]) : v.modesOffered).filter((m) => m !== 'audio' && bookable(m))
     if (!offered.length) {
       showToast('Set your consultation fees first', 'critical', 'Patients can book only the types you offer with a fee. Opening Consultation fees.')
       nav.navigate('dr-fees')

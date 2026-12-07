@@ -46,7 +46,8 @@ import { injectFailure } from '../services'
 import { LIVE } from '../services/config'
 import { loadAppointment } from '../services/live/sync-schedule'
 import { useEarnings } from '../store/earnings'
-import type { CatalogMedicine, Mode, PrescribedMedicine } from '../types'
+import type { CatalogMedicine, PrescribedMedicine } from '../types'
+import { OFFERED_MODES } from '../types'
 import { addDays, dateOptions, dayMonthLong, keyOfLabel, longDate, nowTime, TODAY_KEY } from '../utils/date'
 import { followUpSchema, type FollowUpForm } from '../validation/schemas'
 
@@ -768,7 +769,8 @@ export function FollowUpScreen() {
   const form = useZodForm<FollowUpForm>(followUpSchema, {
     required: rx?.followUp.required ?? true,
     date: rx?.followUp.date ?? longDate(addDays(TODAY_KEY, 28)),
-    mode: rx?.followUp.mode ?? 'video',
+    // An older audio follow-up becomes video: audio is no longer offered.
+    mode: rx?.followUp.mode && rx.followUp.mode !== 'audio' ? rx.followUp.mode : 'video',
     note: rx?.followUp.note ?? '',
   })
   const { field: required } = useController({ control: form.control, name: 'required' })
@@ -825,7 +827,7 @@ export function FollowUpScreen() {
         <Card elevation="tile">
           <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation type</P>
           <Div className="gap-2">
-            {(['video', 'audio', 'clinic'] as Mode[]).map((m) => {
+            {OFFERED_MODES.map((m) => {
               const { Icon, full } = MODE[m]
               const on = m === mode.value
               return (

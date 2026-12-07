@@ -51,6 +51,7 @@ import { useVerification } from '../store/verification'
 import { pickDocument } from '../platform/imagePicker'
 import { savePhotoLive } from '../services/live/profile'
 import { showToast } from '../store/toast'
+import { openLegal } from '../domain/legal'
 import { ServiceError } from '../services'
 import { declaredSchema, loginSchema, newPasswordSchema, otpSchema, profileSetupSchema, profileSetupLiveSchema, registerSchema, type DeclaredForm } from '../validation/schemas'
 import type { PickedFile, VerificationDocument, VerificationStatus } from '../types'
@@ -323,8 +324,9 @@ export function LoginScreen() {
             ))}
           </Div>
           <P className="mt-4 px-2 text-center text-caption leading-[17px] text-ink-400">
-            Access to patient records is logged against your registration. By continuing you agree to the KDC+{' '}
-            <Span className="font-semibold text-ink-600">Practitioner Agreement</Span>.
+            Access to patient records is logged against your registration. By continuing you agree to the KDC+ Practitioner Agreement,{' '}
+            <Span className="font-semibold text-ink-600 underline" accessibilityRole="link" onPress={() => openLegal('terms')}>Terms & Conditions</Span> and{' '}
+            <Span className="font-semibold text-ink-600 underline" accessibilityRole="link" onPress={() => openLegal('privacy')}>Privacy Policy</Span>.
           </P>
         </Div>
       </Div>
@@ -692,8 +694,12 @@ export function VerificationScreen() {
     if (LIVE && serverStatus === 'docs_requested') setStep((s) => (s === 1 ? 2 : s))
   }, [serverStatus])
 
-  const done = documents.filter((d) => d.state === 'verified').length
-  const missing = documents.filter((d) => d.state === 'missing' || d.state === 'rejected').length
+  // Optional documents (live: "other", if the reviewer asks) never hold the application up.
+  const requiredDocs = documents.filter((d) => d.required !== false)
+  const done = requiredDocs.filter((d) => d.state === 'verified').length
+  const missing = documents.filter((d) => (d.required !== false && d.state === 'missing') || d.state === 'rejected').length
+  // Live: what the server says still stops submission, shown whenever there is something.
+  const missingItems = useVerification((st) => st.missingItems)
   // Live: sent back for documents is its own state, not a rejection (the application is still open).
   const docsRequested = LIVE && serverStatus === 'docs_requested'
   const card = docsRequested ? DOCS_REQUESTED_CARD : STATUS_CARD[status]
@@ -787,6 +793,7 @@ export function VerificationScreen() {
               body={rejectionReason || undefined}
             />
           )}
+          {LIVE && missingItems.length > 0 && <MissingItemsCard items={missingItems} fixFor={fixFor} />}
           {step === 1 && <DeclaredDetailsFields form={details.form} />}
           {step === 2 && (
             <>
@@ -826,8 +833,8 @@ export function VerificationScreen() {
                   <KeyValue
                     key={d.id}
                     label={d.label}
-                    value={d.state === 'missing' || d.state === 'rejected' ? 'Needed' : d.state === 'verified' ? 'Verified' : 'Uploaded'}
-                    tone={d.state === 'missing' || d.state === 'rejected' ? 'critical' : 'success'}
+                    value={d.state === 'missing' && d.required === false ? 'Optional' : d.state === 'missing' || d.state === 'rejected' ? 'Needed' : d.state === 'verified' ? 'Verified' : 'Uploaded'}
+                    tone={d.state === 'missing' && d.required === false ? undefined : d.state === 'missing' || d.state === 'rejected' ? 'critical' : 'success'}
                   />
                 ))}
               </Card>
@@ -862,7 +869,7 @@ export function VerificationScreen() {
                   {LIVE && serverStatus === 'draft' ? 'Submit for review' : LIVE && serverStatus === 'rejected' ? 'Apply again' : 'Resubmit for review'}
                 </Button>
               )}
-              <Button variant="text" onClick={() => nav.navigate('dr-support')}>
+              <Button variant="text" onClick={() => nav.navigate('dr-support', { from: 'dr-verification' })}>
                 Contact verification support
               </Button>
             </Div>
@@ -895,10 +902,10 @@ export function VerificationScreen() {
           </Div>
           <Div className="mt-4">
             <Div className="h-[5px] w-full overflow-hidden rounded-full bg-white/15">
-              <Div className={`h-full rounded-full ${card.bar}`} style={{ width: `${documents.length ? (done / documents.length) * 100 : 0}%` }} />
+              <Div className={`h-full rounded-full ${card.bar}`} style={{ width: `${requiredDocs.length ? (done / requiredDocs.length) * 100 : 0}%` }} />
             </Div>
             <P className="mt-2 text-caption text-white/55">
-              {done} of {documents.length} documents verified
+              {done} of {requiredDocs.length} documents verified
             </P>
           </Div>
         </Div>
@@ -932,7 +939,7 @@ export function VerificationScreen() {
       <StickyBar>
         <Div className="gap-2.5">
           <Button onClick={() => nav.navigate('dr-profile-setup')}>Continue to profile</Button>
-          <Button variant="text" onClick={() => nav.navigate('dr-support')}>
+          <Button variant="text" onClick={() => nav.navigate('dr-support', { from: 'dr-verification' })}>
             Contact verification support
           </Button>
         </Div>
@@ -1237,11 +1244,36 @@ function FieldGroup({ Icon, title, children }: { Icon: typeof UserRound; title: 
 }
 
 /** The application's documents with upload, replace and remove. */
+/** Live: what the server says still stops the application, each with where it is filled in. */
+function MissingItemsCard({ items, fixFor }: { items: string[]; fixFor: (item: string) => { label: string; go: () => void } | null }) {
+  return (
+    <Card elevation="tile">
+      <P className="mb-2 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Still needed before review</P>
+      <Div className="gap-2">
+        {items.map((item) => {
+          const fix = fixFor(item)
+          return (
+            <Div key={item} className="flex-row items-center gap-3">
+              <P className="min-w-0 flex-1 text-body-sm leading-[19px] text-ink-800">{item}</P>
+              {fix && (
+                <Btn onPress={fix.go} className="tap text-body-sm font-bold text-brand-600">
+                  {fix.label}
+                </Btn>
+              )}
+            </Div>
+          )
+        })}
+      </Div>
+    </Card>
+  )
+}
+
 function DocumentsList({ allowReplace }: { allowReplace: boolean }) {
   const documents = useVerification((st) => st.documents)
   const uploadError = useVerification((st) => st.uploadError)
   const upload = useVerification((st) => st.upload)
   const removeDocument = useVerification((st) => st.removeDocument)
+  const canSubmit = useVerification((st) => st.canSubmit)
   const [denied, setDenied] = React.useState(false)
   const pick = async (doc: VerificationDocument) => {
     const res = await pickDocument()
@@ -1260,49 +1292,59 @@ function DocumentsList({ allowReplace }: { allowReplace: boolean }) {
         const st = DOC_STATE[d.state]
         const uploading = d.progress !== undefined
         const needsFile = d.state === 'missing' || d.state === 'rejected'
+        // Optional and not uploaded (live: "other", only if the reviewer asks): offered, never flagged.
+        const optional = d.required === false && d.state === 'missing'
+        // Once sent, an optional document that was never added is not offered (the application is locked).
+        if (optional && LIVE && !canSubmit) return null
         return (
-          <Div key={d.id} className="flex-row items-center gap-3.5 rounded-tile bg-white p-3.5 shadow-tile">
-            <Span className={`flex-col h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] ${needsFile ? 'bg-critical-50' : 'bg-ink-50'}`}>
-              {needsFile ? (
-                <Upload className="h-[16px] w-[16px] text-critical-600" strokeWidth={2.2} />
-              ) : (
-                <FileCheck2 className="h-[16px] w-[16px] text-ink-500" strokeWidth={2.2} />
-              )}
-            </Span>
-            <Div className="min-w-0 flex-1">
-              <P className="truncate text-body-lg font-semibold text-ink-900">{d.label}</P>
-              {uploading ? (
-                <Div className="mt-1.5">
-                  <ProgressBar pct={d.progress ?? 0} />
-                  <P className="mt-1 text-caption tabular-nums text-ink-400">Uploading · {d.progress}%</P>
-                </Div>
-              ) : uploadError?.id === d.id ? (
-                <P className="truncate text-caption text-critical-600">{uploadError.message}</P>
-              ) : (
-                <P className="truncate text-caption text-ink-400">{d.file ? `${d.file} · ${d.size}` : 'Not uploaded yet'}</P>
-              )}
-            </Div>
-            {uploading ? null : needsFile ? (
-              <Button size="sm" block={false} className="px-3.5" onClick={() => pick(d)}>
-                {d.state === 'rejected' ? 'Replace' : 'Upload'}
-              </Button>
-            ) : (
-              <Div className="flex-row shrink-0 items-center gap-2">
-                {/* Live, sent back: any document not yet verified can be swapped for a new one. */}
-                {allowReplace && d.state !== 'verified' ? (
-                  <Button size="sm" variant="tertiary" block={false} className="px-3" onClick={() => pick(d)}>
-                    Replace
-                  </Button>
+          <Div key={d.id} className="rounded-tile bg-white p-3.5 shadow-tile">
+            <Div className="flex-row items-center gap-3.5">
+              <Span className={`flex-col h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] ${needsFile && !optional ? 'bg-critical-50' : 'bg-ink-50'}`}>
+                {needsFile ? (
+                  <Upload className={`h-[16px] w-[16px] ${optional ? 'text-ink-500' : 'text-critical-600'}`} strokeWidth={2.2} />
                 ) : (
-                  <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                  <FileCheck2 className="h-[16px] w-[16px] text-ink-500" strokeWidth={2.2} />
                 )}
-                {d.userUploaded && (
-                  <IconButton size={28} label={`Remove ${d.label}`} onClick={() => removeDocument(d.id)}>
-                    <X className="h-[13px] w-[13px] text-ink-500" strokeWidth={2.6} />
-                  </IconButton>
+              </Span>
+              <Div className="min-w-0 flex-1">
+                <P className="truncate text-body-lg font-semibold text-ink-900">{d.label}</P>
+                {uploading ? (
+                  <Div className="mt-1.5">
+                    <ProgressBar pct={d.progress ?? 0} />
+                    <P className="mt-1 text-caption tabular-nums text-ink-400">Uploading · {d.progress}%</P>
+                  </Div>
+                ) : uploadError?.id === d.id ? (
+                  <P className="truncate text-caption text-critical-600">{uploadError.message}</P>
+                ) : (
+                  <P className="truncate text-caption text-ink-400">{d.file ? `${d.file} · ${d.size}` : optional ? 'Optional · only if the review team asks' : 'Not uploaded yet'}</P>
                 )}
               </Div>
-            )}
+              {uploading ? null : needsFile ? (
+                <Button size="sm" variant={optional ? 'tertiary' : undefined} block={false} className="px-3.5" onClick={() => pick(d)}>
+                  {d.state === 'rejected' ? 'Replace' : 'Upload'}
+                </Button>
+              ) : (
+                <Div className="flex-row shrink-0 items-center gap-2">
+                  {/* Live, sent back: any document not yet verified can be swapped for a new one. */}
+                  {allowReplace && d.state !== 'verified' ? (
+                    <Button size="sm" variant="tertiary" block={false} className="px-3" onClick={() => pick(d)}>
+                      Replace
+                    </Button>
+                  ) : (
+                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                  )}
+                  {d.userUploaded && (
+                    <IconButton size={28} label={`Remove ${d.label}`} onClick={() => removeDocument(d.id)}>
+                      <X className="h-[13px] w-[13px] text-ink-500" strokeWidth={2.6} />
+                    </IconButton>
+                  )}
+                </Div>
+              )}
+            </Div>
+            {/* Live: the reviewer's reason for rejecting it. */}
+            {d.state === 'rejected' && d.note ? (
+              <P className="mt-2.5 rounded-[10px] bg-critical-50 px-3 py-2 text-body-sm leading-[19px] text-critical-600">{d.note}</P>
+            ) : null}
           </Div>
         )
       })}
@@ -1559,8 +1601,8 @@ export function ProfessionalProfileScreen() {
 
           <Card elevation="tile">
             <P className="mb-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Consultation fees</P>
-            <Div className=" grid-cols-3 gap-2.5">
-              {(['video', 'audio', 'clinic'] as const).map((m) => {
+            <Div className=" grid-cols-2 gap-2.5">
+              {(['video', 'clinic'] as const).map((m) => {
                 const { Icon, label } = MODE[m]
                 return (
                   <Div key={m} className="rounded-[10px] bg-ink-50 p-3">

@@ -151,7 +151,7 @@ describe('dashboard and schedule', () => {
     expect(tabCount(appts, 'upcoming')).toBe(7);
     expect(tabCount(appts, 'completed')).toBe(3);
     expect(tabCount(appts, 'cancelled')).toBe(2);
-    expect(appointmentsForTab(appts, 'today', { modes: ['audio'], visit: 'all' }).every((a) => a.mode === 'audio')).toBe(true);
+    expect(appointmentsForTab(appts, 'today', { modes: ['video'], visit: 'all' }).every((a) => a.mode === 'video')).toBe(true);
     expect(appointmentsForTab(appts, 'today', { ...NO_FILTERS, visit: 'followup' }).every((a) => a.isFollowUp)).toBe(true);
   });
 
@@ -172,7 +172,7 @@ describe('dashboard and schedule', () => {
     expect(beginConsultation(DEFAULT_APPT_ID)).toBe('dr-video-call');
     expect(useAppointments.getState().appointments.find((a) => a.id === DEFAULT_APPT_ID)?.status).toBe('in-progress');
     expect(useConsultation.getState().active?.apptId).toBe(DEFAULT_APPT_ID);
-    expect(beginConsultation('KDC-AP-88419')).toBe('dr-audio-call');
+    expect(beginConsultation('KDC-AP-88419')).toBe('dr-video-call');
     expect(beginConsultation('KDC-AP-88437')).toBe('dr-workspace');
   });
 
@@ -340,10 +340,10 @@ describe('prescription send (critical)', () => {
 
   it('schedules a follow-up onto the calendar', () => {
     const before = useAppointments.getState().appointments.length;
-    scheduleFollowUp(key, { required: true, date: 'Mon, 12 Oct 2026', mode: 'audio', note: 'Review' }, '2026-10-12');
+    scheduleFollowUp(key, { required: true, date: 'Mon, 12 Oct 2026', mode: 'clinic', note: 'Review' }, '2026-10-12');
     const added = useAppointments.getState().appointments;
     expect(added).toHaveLength(before + 1);
-    expect(added[added.length - 1]).toMatchObject({ dateKey: '2026-10-12', mode: 'audio', isFollowUp: true, status: 'upcoming' });
+    expect(added[added.length - 1]).toMatchObject({ dateKey: '2026-10-12', mode: 'clinic', isFollowUp: true, status: 'upcoming' });
     expect(rxState().drafts[key].followUp.scheduled).toBe(true);
   });
 

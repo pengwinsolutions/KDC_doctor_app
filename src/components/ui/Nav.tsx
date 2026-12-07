@@ -1,5 +1,6 @@
 import { Btn, Div, P, Span } from '../primitives/index'
 import React, { useContext } from 'react'
+import { Platform } from 'react-native'
 import { ChevronLeft, Home, Stethoscope, CalendarDays, Package, User } from '../primitives/icons'
 import { useNav, type TabId } from '../../navigation/navigation'
 import { useHardwareBack } from '../../hooks/useHardwareBack'
@@ -12,6 +13,9 @@ const BACK_HIT_SLOP = 3
  * iOS-style navigation bar. Pinned below the Dynamic Island, translucent on
  * scroll, with an optional large-title variant used on section roots.
  */
+/** Android has no blur behind the header, so a see-through one shows the scrolled content through it. */
+const SEE_THROUGH = Platform.OS === 'ios'
+
 export function ScreenHeader({
   title,
   subtitle,
@@ -43,7 +47,7 @@ export function ScreenHeader({
   return (
     <Div
       className={`${embedded ? '' : 'z-40'} ${
-        transparent ? '' : dark ? 'bg-ink-900/85 ' : 'bg-white/88 '
+        transparent ? '' : dark ? (SEE_THROUGH ? 'bg-ink-900/85 ' : 'bg-ink-900 ') : SEE_THROUGH ? 'bg-white/88 ' : 'bg-white '
       } ${border && !transparent ? (dark ? '' : 'border-b border-ink-100') : ''}`}
       style={embedded ? undefined : { marginTop: direct ? 0 : -DEVICE.safeTop, paddingTop: DEVICE.safeTop }}
     >

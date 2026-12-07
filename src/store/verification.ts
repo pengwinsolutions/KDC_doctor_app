@@ -60,7 +60,7 @@ export const useVerification = create<VerificationState>()(
             set((s) => ({ documents: patchDoc(s.documents, docId, { progress: pct }) })),
           );
           set((s) => ({
-            documents: patchDoc(s.documents, docId, { ...uploaded, state: 'review', userUploaded: true, progress: undefined }),
+            documents: patchDoc(s.documents, docId, { ...uploaded, state: 'review', note: undefined, userUploaded: true, progress: undefined }),
           }));
         } catch (e) {
           set((s) => ({

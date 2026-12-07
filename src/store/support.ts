@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { seed } from '../mock-data/seed';
 import { services } from '../services';
 import type { SupportTicket } from '../types';
+import type { TicketCategory } from '../services/support';
 import { nowTime, recordDate, TODAY_KEY } from '../utils/date';
 import { persistStorage } from './storage';
 import { LIVE } from '../services/config';
@@ -10,7 +11,7 @@ import { LIVE } from '../services/config';
 interface SupportState {
   tickets: SupportTicket[];
   reply: (ticketId: string, text: string) => Promise<void>;
-  create: (subject: string, description: string) => Promise<string>;
+  create: (subject: string, description: string, category?: TicketCategory) => Promise<string>;
 }
 
 const stamp = () => `${recordDate(TODAY_KEY).slice(0, 6)}, ${nowTime()}`;
@@ -30,8 +31,8 @@ export const useSupport = create<SupportState>()(
           ),
         }));
       },
-      create: async (subject, description) => {
-        const { id } = await services.support.create(subject, description);
+      create: async (subject, description, category) => {
+        const { id } = await services.support.create(subject, description, category);
         if (LIVE) return id;
         const at = stamp();
         set((s) => ({

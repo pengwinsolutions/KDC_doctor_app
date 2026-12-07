@@ -36,10 +36,12 @@ import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppoi
 import { useEarnings } from '../store/earnings'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
-import { appointmentsForTab, appointmentsOnDay, blockedDayKeys, isToday, NO_FILTERS, type ApptFilters, type ApptTab } from '../store/selectors'
+import { appointmentsForTab, appointmentsOnDay, blockedDayKeys, isOpenFromEarlier, isToday, NO_FILTERS, type ApptFilters, type ApptTab } from '../store/selectors'
 import { showToast } from '../store/toast'
-import type { Appointment, Mode } from '../types'
+import type { Appointment } from '../types'
+import { OFFERED_MODES } from '../types'
 import { LIVE } from '../services/config'
+import { usePrescriptions } from '../store/prescriptions'
 import { addDays, dateOptions, fullDate, keyOfLabel, minutesOf, longDate, monthYear, parseKey, TIME_OPTIONS, TODAY_KEY, toKey } from '../utils/date'
 
 /* ============================================ 09 — Appointment list ======= */
@@ -59,8 +61,10 @@ export function AppointmentListScreen() {
   const booked = list.filter((a) => a.status === 'upcoming')
   // Live: today's appointments whose start has passed are due now, not "later today".
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes()
-  const due = LIVE ? booked.filter((a) => a.dateKey < TODAY_KEY || (a.dateKey === TODAY_KEY && minutesOf(a.time) <= nowMin)) : []
-  const upcoming = booked.filter((a) => !due.includes(a))
+  // Booked on an earlier day and never closed: the doctor still has to close them (no-show or cancel).
+  const earlier = LIVE ? booked.filter((a) => a.dateKey < TODAY_KEY) : []
+  const due = LIVE ? booked.filter((a) => a.dateKey === TODAY_KEY && minutesOf(a.time) <= nowMin) : []
+  const upcoming = booked.filter((a) => !due.includes(a) && !earlier.includes(a))
   const completed = list.filter((a) => a.status === 'completed')
   const cancelled = list.filter((a) => a.status === 'cancelled' || a.status === 'no-show')
 
@@ -69,7 +73,7 @@ export function AppointmentListScreen() {
     nav.navigate('dr-appointment-detail')
   }
   const act = (a: Appointment) => {
-    if (a.requested) {
+    if (!LIVE && a.requested) {
       acceptRequest(a.id)
       return
     }
@@ -158,6 +162,13 @@ export function AppointmentListScreen() {
                 <Div className="gap-2.5">{upcoming.map((a) => card(a))}</Div>
               </Div>
             )}
+            {earlier.length > 0 && (
+              <Div>
+                <GroupLabel label="Not closed · earlier days" count={earlier.length} tone="caution" />
+                <P className="-mt-1 mb-2.5 text-body-sm text-ink-500">Open each one to mark it a no-show or cancel it.</P>
+                <Div className="gap-2.5">{earlier.map((a) => card(a, true))}</Div>
+              </Div>
+            )}
             {completed.length > 0 && (
               <Div>
                 <GroupLabel label="Completed" count={completed.length} tone="success" />
@@ -200,7 +211,7 @@ export function AppointmentListScreen() {
           <Div>
             <P className="mb-2 text-body-sm font-semibold text-ink-600">Consultation type</P>
             <Div className="flex-row flex-wrap gap-2">
-              {(['video', 'audio', 'clinic'] as Mode[]).map((m) => {
+              {OFFERED_MODES.map((m) => {
                 const on = filters.modes.includes(m)
                 return (
                   <FilterChip
@@ -254,7 +265,9 @@ export function AppointmentDetailScreen() {
   const a = useCurrentAppointment(DEFAULT_APPT_ID)
   const p = useRecords((st) => st.patientById(a.patientId))
   const { Icon, full } = MODE[a.mode]
-  const s = STATUS[a.status]
+  // Booked on an earlier day and never closed: past its time, so close it rather than start it.
+  const overdue = a.status === 'upcoming' && isOpenFromEarlier(a)
+  const s = overdue ? { label: 'Not closed', tone: 'caution', dotShape: 'ring' as const } : STATUS[a.status]
   const [confirmCancel, setConfirmCancel] = React.useState(false)
   const [rescheduling, setRescheduling] = React.useState(false)
   const closed = a.status === 'completed' || a.status === 'cancelled' || a.status === 'no-show'
@@ -269,7 +282,7 @@ export function AppointmentDetailScreen() {
   const primary =
     a.mode === 'video'
       ? { label: 'Join Consultation', screen: 'dr-waiting-room' }
-      : a.mode === 'audio'
+      : a.mode === 'audio' // only an appointment booked before audio was withdrawn
         ? { label: 'Start Audio Consultation', screen: 'dr-audio-call' }
         : { label: 'View Clinic Details', screen: 'dr-inperson' }
 
@@ -359,7 +372,7 @@ export function AppointmentDetailScreen() {
         {/* Reason */}
         <Card elevation="tile">
           <P className="mb-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Reason for consultation</P>
-          <P className="text-body leading-[22px] text-ink-800">{a.reason}</P>
+          {a.reason?.trim() ? <P className="text-body leading-[22px] text-ink-800">{a.reason}</P> : <P className="text-body text-ink-400">Not given</P>}
           <Divider className="my-3" />
           <P className="mb-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Known conditions</P>
           <Div className="flex-row flex-wrap gap-1.5">
@@ -401,12 +414,21 @@ export function AppointmentDetailScreen() {
           ))}
         </Div>
 
+        {overdue ? (
+          <Banner
+            tone="caution"
+            icon={<UserX className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+            title="This appointment wasn’t closed"
+            body="Its time has passed. Mark it a no-show if the patient didn’t join, or cancel it (the patient is refunded in full)."
+          />
+        ) : (
         <Banner
           tone="brand"
           icon={<Icon className="h-[16px] w-[16px]" strokeWidth={2.2} />}
           title={LIVE ? (a.mode === 'clinic' ? 'In-person visit' : 'Join from the waiting room') : 'Patient joins 5 minutes before'}
           body={LIVE ? (a.mode === 'clinic' ? 'Mark the patient as arrived when they reach the clinic.' : 'The waiting room opens 10 minutes before the start time. You’ll see there when the patient joins.') : 'You will be notified the moment they enter the waiting room.'}
         />
+        )}
 
         {/* Secondary actions: tiles like the shortcuts above, so labels never break mid-word */}
         <Div className=" grid-cols-3 gap-2.5">
@@ -429,7 +451,13 @@ export function AppointmentDetailScreen() {
         </Div>
       </Div>
 
-      {!closed ? (
+      {overdue && canNoShow ? (
+        <StickyBar>
+          <Button onClick={() => nav.navigate('dr-st-noshow')} icon={<UserX className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
+            Mark as no-show
+          </Button>
+        </StickyBar>
+      ) : !closed ? (
         <StickyBar>
           <Button onClick={startPrimary} icon={a.awaitingNotes ? undefined : <Icon className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
             {a.awaitingNotes ? 'Finish consultation' : primary.label}
@@ -690,6 +718,7 @@ export function InPersonScreen() {
   const [starting, setStarting] = React.useState(false)
   const p = useRecords((st) => st.patientById(a.patientId))
   const doctor = useDoctor((st) => st.profile)
+  const rxSent = usePrescriptions((st) => st.drafts[a.id]?.status === 'sent')
 
   const openStep = (screen: string) => {
     selectAppointment(a.id)
@@ -766,7 +795,8 @@ export function InPersonScreen() {
               { label: 'View patient record', screen: 'dr-patient-profile' },
               { label: 'Add clinical notes', screen: 'dr-notes' },
               { label: 'Create prescription', screen: 'dr-rx-create' },
-              { label: 'Schedule follow-up', screen: 'dr-followup' },
+              // Live: once the prescription is sent (the visit is complete) the follow-up is in it.
+              ...(LIVE && (a.status === 'completed' || rxSent) ? [] : [{ label: 'Schedule follow-up', screen: 'dr-followup' }]),
             ].map((x, i, arr) => (
               <Btn
                 key={x.label}

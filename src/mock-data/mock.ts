@@ -186,7 +186,7 @@ export const patients: Patient[] = [
 
 export const appointments: Omit<Appointment, 'dateKey'>[] = [
   { id: 'KDC-AP-88412', patientId: patients[1].id, mode: 'video', time: '11:30 AM', endTime: '11:45 AM', date: 'Today, 5 Oct 2026', status: 'waiting', reason: 'HbA1c review and dose adjustment', fee: 800, isFollowUp: true },
-  { id: 'KDC-AP-88419', patientId: patients[4].id, mode: 'audio', time: '11:50 AM', endTime: '12:02 PM', date: 'Today, 5 Oct 2026', status: 'waiting', reason: 'Palpitations — Holter report discussion', fee: 600, isFollowUp: false },
+  { id: 'KDC-AP-88419', patientId: patients[4].id, mode: 'video', time: '11:50 AM', endTime: '12:05 PM', date: 'Today, 5 Oct 2026', status: 'waiting', reason: 'Palpitations — Holter report discussion', fee: 800, isFollowUp: false },
   { id: 'KDC-AP-88431', patientId: patients[0].id, mode: 'video', time: '5:30 PM', endTime: '5:45 PM', date: 'Today, 5 Oct 2026', status: 'upcoming', reason: 'Blood pressure not controlled on current medication', fee: 800, isFollowUp: true },
   { id: 'KDC-AP-88437', patientId: patients[6].id, mode: 'clinic', time: '6:15 PM', endTime: '6:35 PM', date: 'Today, 5 Oct 2026', status: 'upcoming', reason: 'Echocardiogram review', fee: 1000, isFollowUp: false, clinicRoom: 'Consulting Room 4, Block B' },
   { id: 'KDC-AP-88444', patientId: patients[7].id, mode: 'video', time: '7:00 PM', endTime: '7:15 PM', date: 'Today, 5 Oct 2026', status: 'upcoming', reason: 'Chest discomfort on exertion', fee: 800, isFollowUp: false },
@@ -220,12 +220,12 @@ export const pendingActions = [
 /* ---------------------------------------------------------- Availability */
 
 export const weeklySchedule = [
-  { day: 'Monday', short: 'Mon', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'audio', 'clinic'] as Mode[] },
-  { day: 'Tuesday', short: 'Tue', on: true, blocks: ['09:00 AM – 01:00 PM'], modes: ['video', 'audio'] as Mode[] },
-  { day: 'Wednesday', short: 'Wed', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'audio', 'clinic'] as Mode[] },
+  { day: 'Monday', short: 'Mon', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'clinic'] as Mode[] },
+  { day: 'Tuesday', short: 'Tue', on: true, blocks: ['09:00 AM – 01:00 PM'], modes: ['video'] as Mode[] },
+  { day: 'Wednesday', short: 'Wed', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'clinic'] as Mode[] },
   { day: 'Thursday', short: 'Thu', on: true, blocks: ['05:00 PM – 09:00 PM'], modes: ['video', 'clinic'] as Mode[] },
-  { day: 'Friday', short: 'Fri', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'audio', 'clinic'] as Mode[] },
-  { day: 'Saturday', short: 'Sat', on: true, blocks: ['10:00 AM – 02:00 PM'], modes: ['video', 'audio'] as Mode[] },
+  { day: 'Friday', short: 'Fri', on: true, blocks: ['09:00 AM – 01:00 PM', '05:00 PM – 09:00 PM'], modes: ['video', 'clinic'] as Mode[] },
+  { day: 'Saturday', short: 'Sat', on: true, blocks: ['10:00 AM – 02:00 PM'], modes: ['video'] as Mode[] },
   { day: 'Sunday', short: 'Sun', on: false, blocks: [], modes: [] as Mode[] },
 ]
 
@@ -375,7 +375,7 @@ export const notifications = [
 
 export const supportTopics = [
   { id: 's1', title: 'Appointments', body: 'Scheduling, cancellations, no-shows', articles: 12 },
-  { id: 's2', title: 'Consultations', body: 'Video, audio and in-person workflow', articles: 15 },
+  { id: 's2', title: 'Consultations', body: 'Video and in-person workflow', articles: 15 },
   { id: 's3', title: 'Payments & Payouts', body: 'Settlement cycle, TDS, invoices', articles: 9 },
   { id: 's4', title: 'Technical Issues', body: 'Call quality, app errors, devices', articles: 11 },
   { id: 's5', title: 'Profile', body: 'Fees, availability, clinic details', articles: 8 },

@@ -445,7 +445,10 @@ export function ReportsScreen() {
   const p = useCurrentPatient()
   useLivePatient(p.id)
   const allReports = useRecords((st) => st.reports)
-  const reports = allReports.filter((r) => r.patientId === p.id)
+  const patients = useRecords((st) => st.patients)
+  // Live, no patient chosen: the inbox, every shared patient's reports (opened from Home).
+  const inbox = LIVE && !p.id
+  const reports = inbox ? allReports : allReports.filter((r) => r.patientId === p.id)
   const groups = ['Blood Tests', 'Imaging'] as const
   const awaiting = countAwaiting(reports)
   const [filter, setFilter] = React.useState('All')
@@ -456,12 +459,12 @@ export function ReportsScreen() {
     return r.category === filter
   }
   const open = (r: Report) => {
-    useSelection.getState().select({ reportId: r.id, patientId: p.id })
+    useSelection.getState().select({ reportId: r.id, patientId: inbox ? (r.patientId ?? null) : p.id })
     nav.navigate(r.status === 'pending' ? 'dr-st-report-unavailable' : 'dr-report-detail')
   }
 
   // Live, no patient chosen (never another patient's reports): reports are on each patient's record.
-  if (LIVE && !p.id) {
+  if (inbox && !reports.length) {
     return (
       <Screen background="bg-canvas">
         <ScreenHeader title="Diagnostic reports" onBack={nav.back} />
@@ -484,7 +487,7 @@ export function ReportsScreen() {
         className="sticky z-30 bg-white"
         style={{ marginTop: -DEVICE.safeTop, paddingTop: DEVICE.safeTop, top: -DEVICE.safeTop }}
       >
-        <ScreenHeader embedded title="Diagnostic reports" subtitle={p.name} border={false} />
+        <ScreenHeader embedded title="Diagnostic reports" subtitle={inbox ? 'All patients' : p.name} border={false} />
         <Div className="pb-3">
           <HScroll gap={8}>
             {['All', 'Blood Tests', 'Imaging', 'Awaiting review', 'Flagged'].map((f) => (
@@ -531,6 +534,7 @@ export function ReportsScreen() {
                   <ReportCard
                     key={r.id}
                     report={r}
+                    patientName={inbox ? patients.find((x) => x.id === r.patientId)?.name : undefined}
                     onClick={() => open(r)}
                   />
                 ))}

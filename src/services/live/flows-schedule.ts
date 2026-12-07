@@ -39,11 +39,6 @@ export async function setOnDuty(on: boolean): Promise<boolean> {
   }
 }
 
-/** No app creates patient requests yet (the server has no accept step); this only clears the badge. */
-export function acceptRequest(apptId: string) {
-  useAppointments.getState().patch(apptId, { requested: false });
-}
-
 type StartReply = { session?: { startedAt: string | null }; media?: MediaCredentials | null; mediaUnavailableReason?: string | null };
 
 const startOnServer = (apptId: string) => api.post<StartReply>(`doctor/consultations/${encodeURIComponent(apptId)}/start`, {});

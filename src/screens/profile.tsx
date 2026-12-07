@@ -59,11 +59,14 @@ import { useSettings } from '../store/settings'
 import { useSupport } from '../store/support'
 import { useVerification } from '../store/verification'
 import { showToast } from '../store/toast'
+import { openLegal } from '../domain/legal'
 import { services, ServiceError } from '../services'
+import { TICKET_CATEGORIES, type TicketCategory } from '../services/support'
 import { attachToTicket, loadHelp, type HelpAnswer, type HelpTopic } from '../services/live/support'
 import { ReadOnlyField } from './auth'
 import { listDevices, signOutDevice, type SignedInDevice } from '../services/live/sessions'
-import type { DoctorNotification, Mode, NotificationCategory, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
+import type { DoctorNotification, NotificationCategory, OfferedMode, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
+import { OFFERED_MODES } from '../types'
 import {
   bankSchema, clinicSchema, digits, feesSchema, netEarning, panSchema, passwordSchema, professionalInfoSchema, professionalInfoLiveSchema, qualificationSchema,
   ticketSchema, type BankForm, type FeesForm,
@@ -171,7 +174,7 @@ export function ProfileScreen() {
 
   const practice = [
     { Icon: Stethoscope, label: 'Professional information', sub: 'Qualifications and registration', screen: 'dr-professional-info' },
-    { Icon: IndianRupee, label: 'Consultation fees', sub: `${rupee(doctor.fees.audio)} – ${rupee(doctor.fees.clinic)}`, screen: 'dr-fees' },
+    { Icon: IndianRupee, label: 'Consultation fees', sub: `${rupee(doctor.fees.video)} – ${rupee(doctor.fees.clinic)}`, screen: 'dr-fees' },
     { Icon: CalendarClock, label: 'Availability', sub: LIVE ? workingDays(week) : 'Mon–Sat · 6 working days', screen: 'dr-availability' },
     { Icon: Building2, label: 'Clinic information', sub: doctor.hospital, screen: 'dr-clinic' },
     { Icon: Landmark, label: 'Bank details', sub: bank.account ? `${bank.name} ${bank.account}` : 'Add your settlement account', screen: 'dr-bank' },
@@ -370,7 +373,10 @@ export function ProfessionalInfoScreen() {
                   <P className="text-body-lg font-semibold text-ink-900">{q.degree}</P>
                   <P className="mt-0.5 truncate text-body-sm text-ink-500">{q.org}</P>
                   <P className="mt-1 text-caption tabular-nums text-ink-400">{q.years}</P>
+                  {/* Live: the reviewer's reason for rejecting it. */}
+                  {q.state === 'rejected' && q.note ? <P className="mt-1.5 text-body-sm leading-[19px] text-critical-600">{q.note}</P> : null}
                 </Div>
+                {q.state === 'rejected' && <StatusBadge tone="critical">Rejected</StatusBadge>}
                 {qualsEditable && (
                   <IconButton size={30} label="Edit" onClick={() => setQualEditor({ index: i })}>
                     <Pencil className="h-[13px] w-[13px] text-ink-400" strokeWidth={2.3} />
@@ -473,9 +479,9 @@ function QualificationSheet({
 
 /* ============================================= 37 — Consultation fees === */
 
-const MODE_LENGTH: Record<Mode, string> = { clinic: '20 min', video: '15 min', audio: '12 min' }
+const MODE_LENGTH: Record<OfferedMode, string> = { clinic: '20 min', video: '15 min' }
 
-function FeeCard({ form, mode }: { form: ReturnType<typeof useZodForm<FeesForm>>; mode: Mode }) {
+function FeeCard({ form, mode }: { form: ReturnType<typeof useZodForm<FeesForm>>; mode: OfferedMode }) {
   const { Icon, full } = MODE[mode]
   const { field: fee, fieldState } = useController({ control: form.control, name: mode })
   const { field: enabled } = useController({ control: form.control, name: `${mode}On` as 'videoOn' })
@@ -529,10 +535,8 @@ export function FeesScreen() {
   const saveProfile = useDoctor((st) => st.saveProfile)
   const form = useZodForm<FeesForm>(feesSchema, {
     video: String(doctor.fees.video),
-    audio: String(doctor.fees.audio),
     clinic: String(doctor.fees.clinic),
     videoOn: doctor.modesEnabled.video,
-    audioOn: doctor.modesEnabled.audio,
     clinicOn: doctor.modesEnabled.clinic,
     freeFollowUp: doctor.freeFollowUp,
   })
@@ -541,8 +545,9 @@ export function FeesScreen() {
   const save = form.handleSubmit(async (v) => {
     try {
       await saveProfile({
-        fees: { video: Number(v.video), audio: Number(v.audio), clinic: Number(v.clinic) },
-        modesEnabled: { video: v.videoOn, audio: v.audioOn, clinic: v.clinicOn },
+        // Audio is no longer offered: always saved as off (its old fee is kept, never sent).
+        fees: { video: Number(v.video), audio: doctor.fees.audio, clinic: Number(v.clinic) },
+        modesEnabled: { video: v.videoOn, audio: false, clinic: v.clinicOn },
         freeFollowUp: v.freeFollowUp,
       })
     } catch (e) {
@@ -566,7 +571,7 @@ export function FeesScreen() {
           body={`KDC+ deducts a ${commissionPct}% platform fee. Changes apply to new bookings only.`}
         />
 
-        {(['video', 'audio', 'clinic'] as Mode[]).map((m) => (
+        {OFFERED_MODES.map((m) => (
           <FeeCard key={m} form={form} mode={m} />
         ))}
 
@@ -829,7 +834,6 @@ export function BankScreen() {
 
 const LEGAL_TEXT: Record<string, string> = {
   'Practitioner agreement': 'Sets out the terms under which you consult through KDC+, including fees, the {fee}% platform fee and your clinical responsibilities.',
-  'Privacy policy': 'Explains how patient and practitioner data is collected, used and protected on KDC+.',
   'Telemedicine guidelines': 'Telemedicine Practice Guidelines issued by the Ministry of Health and Family Welfare, 2020.',
 }
 const SIGNED_IN_DEVICES = [
@@ -947,7 +951,9 @@ export function SettingsScreen() {
           <SectionHeader title="Legal" className="!px-0 pb-2.5" />
           <Group>
             <ListRow icon={<FileCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Practitioner agreement" onClick={() => setPanel({ legal: 'Practitioner agreement' })} />
-            <ListRow icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Privacy policy" onClick={() => setPanel({ legal: 'Privacy policy' })} />
+            <ListRow icon={<FileText className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Terms & Conditions" onClick={() => openLegal('terms')} />
+            <ListRow icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Privacy Policy" onClick={() => openLegal('privacy')} />
+            <ListRow icon={<FileText className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Cancellation & Refund Policy" onClick={() => openLegal('refund')} />
             <ListRow icon={<FileText className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Telemedicine guidelines" subtitle="MoHFW, 2020" last onClick={() => setPanel({ legal: 'Telemedicine guidelines' })} />
           </Group>
         </Div>
@@ -1278,7 +1284,7 @@ export function SupportScreen() {
         </Div>
       </StickyBar>
 
-      {creating && <CreateTicketSheet subject={creating.subject} onClose={() => setCreating(null)} onCreated={openTicket} />}
+      {creating && <CreateTicketSheet subject={creating.subject} category={defaultCategory(nav.from, topic)} onClose={() => setCreating(null)} onCreated={openTicket} />}
 
       <ModalSheet visible={faq !== null} title={faq?.q ?? ''} onClose={() => setFaq(null)}>
         <P className="pb-2 text-body leading-[22px] text-ink-600">{faq?.a.replace('{fee}', String(feePct))}</P>
@@ -1287,13 +1293,23 @@ export function SupportScreen() {
   )
 }
 
-function CreateTicketSheet({ subject, onClose, onCreated }: { subject: string; onClose: () => void; onCreated: (id: string) => void }) {
+/** The ticket topic to start with, from where Support was opened (or the help topic chosen). */
+function defaultCategory(from: string | undefined, topic: string | null): TicketCategory {
+  const known = TICKET_CATEGORIES.find((c) => c === topic)
+  if (known) return known
+  if (from === 'dr-verification') return 'Verification'
+  if (from === 'dr-earnings' || from === 'dr-payout' || from?.startsWith('dr-st-pay')) return 'Payments & Payouts'
+  if (from === 'dr-home') return 'Account & Privacy'
+  return 'Other'
+}
+
+function CreateTicketSheet({ subject, category, onClose, onCreated }: { subject: string; category: TicketCategory; onClose: () => void; onCreated: (id: string) => void }) {
   const create = useSupport((st) => st.create)
-  const form = useZodForm(ticketSchema, { subject, description: '' })
+  const form = useZodForm(ticketSchema, { category, subject, description: '' })
   const submit = form.handleSubmit(async (v) => {
     let id: string
     try {
-      id = await create(v.subject, v.description)
+      id = await create(v.subject, v.description, v.category as TicketCategory)
     } catch (e) {
       showToast('Couldn’t create the ticket', 'critical', e instanceof Error ? e.message : undefined)
       return
@@ -1314,6 +1330,7 @@ function CreateTicketSheet({ subject, onClose, onCreated }: { subject: string; o
       }
     >
       <Div className="gap-3.5 pb-2">
+        <FormSelect control={form.control} name="category" label="Topic" required options={[...TICKET_CATEGORIES]} />
         <FormInput control={form.control} name="subject" label="Subject" required />
         <FormTextArea control={form.control} name="description" label="What happened?" required className="min-h-[110px]" />
       </Div>

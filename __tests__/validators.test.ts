@@ -117,8 +117,11 @@ describe('bank and money', () => {
     expect(netEarning(1000, 15)).toBe(850); // the doctor's own rate (a commission rule)
   });
   it('validates a fee only when the mode is enabled', () => {
-    const f = { video: '50', audio: '600', clinic: '1000', videoOn: true, audioOn: true, clinicOn: true, freeFollowUp: true };
+    const f = { video: '50', clinic: '1000', videoOn: true, clinicOn: true, freeFollowUp: true };
     expect(ok(feesSchema, f)).toBe(false);
+    // Audio is no longer offered: the form has no audio fee or switch.
+    expect(Object.keys(feesSchema.parse({ ...f, video: '800' }))).not.toEqual(expect.arrayContaining(['audio']));
+    expect(Object.keys(feesSchema.parse({ ...f, video: '800' }))).not.toEqual(expect.arrayContaining(['audioOn']));
     expect(ok(feesSchema, { ...f, videoOn: false })).toBe(true);
     expect(ok(feesSchema, { ...f, video: '800' })).toBe(true);
   });

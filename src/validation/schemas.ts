@@ -156,7 +156,7 @@ export const followUpSchema = z
   .object({
     required: z.boolean(),
     date: z.string(),
-    mode: z.enum(['video', 'audio', 'clinic']),
+    mode: z.enum(['video', 'clinic']),
     note: z.string().max(240, 'Keep the note under 240 characters'),
   })
   .refine((v) => !v.required || v.date.trim().length > 0, { message: 'Choose a date', path: ['date'] });
@@ -252,15 +252,13 @@ const fee = z.string().refine((v) => /^\d+$/.test(v) && Number(v) >= 100 && Numb
 export const feesSchema = z
   .object({
     video: z.string(),
-    audio: z.string(),
     clinic: z.string(),
     videoOn: z.boolean(),
-    audioOn: z.boolean(),
     clinicOn: z.boolean(),
     freeFollowUp: z.boolean(),
   })
   .superRefine((v, ctx) => {
-    (['video', 'audio', 'clinic'] as const).forEach((m) => {
+    (['video', 'clinic'] as const).forEach((m) => {
       if (v[`${m}On`] && !fee.safeParse(v[m]).success) {
         ctx.addIssue({ code: 'custom', message: 'Fee must be ₹100–₹10,000', path: [m] });
       }
@@ -294,6 +292,7 @@ export const passwordSchema = z
 export type PasswordForm = z.infer<typeof passwordSchema>;
 
 export const ticketSchema = z.object({
+  category: required('Choose a topic'),
   subject: required('Enter a subject').min(5, 'Enter a subject'),
   description: required('Describe the issue').min(10, 'Describe the issue in a little more detail'),
 });

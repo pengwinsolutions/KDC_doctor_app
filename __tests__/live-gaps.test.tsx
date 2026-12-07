@@ -183,10 +183,61 @@ describe('verification, live', () => {
     expect(declaredErrorField(new ServiceError('invalid', 'name must be longer', 'name'))).toBe('name');
   });
 
+  it('carries the reviewer’s note on a rejected document, and offers the optional "other" document', async () => {
+    reply('doctor/verification', {
+      status: 200,
+      json: {
+        code: 200,
+        data: application('docs_requested', {
+          documents: [
+            { type: 'registration', label: 'Medical registration', required: true, state: 'rejected', note: 'The number is unreadable', file: { name: 'reg.pdf', sizeBytes: 2048 } },
+            { type: 'other', label: 'Other document (if asked)', required: false, state: 'missing', note: null, file: null },
+          ],
+        }),
+      },
+    });
+    await loadVerification();
+    const [reg, other] = useVerification.getState().documents;
+    expect(reg).toMatchObject({ id: 'registration', state: 'rejected', required: true, note: 'The number is unreadable' });
+    expect(other).toMatchObject({ id: 'other', state: 'missing', required: false });
+    expect(other.note).toBeUndefined();
+  });
+
+  it('keeps a qualification’s review state and note', () => {
+    const { toQualification } = require('../src/services/live/sync-account') as typeof import('../src/services/live/sync-account');
+    expect(toQualification({ id: 1, degree: 'MD', institution: 'AIIMS', yearFrom: 2010, yearTo: 2013, state: 'rejected', note: 'Wrong year' })).toMatchObject({ degree: 'MD', state: 'rejected', note: 'Wrong year' });
+    expect(toQualification({ id: 2, degree: 'MBBS', institution: 'OMC', yearFrom: 2004, yearTo: 2009, state: 'verified', note: null }).note).toBeUndefined();
+  });
+
   it('nothing to send while the application is with the reviewers', async () => {
     reply('doctor/verification', { status: 200, json: { code: 200, data: application('in_review') } });
     await loadVerification();
     expect(useVerification.getState().canSubmit).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------ the report inbox */
+
+describe('the lab-report inbox, live', () => {
+  const report = (code: string, memberId: number, reviewedByYou = false) => ({
+    code, name: 'Lipid profile', category: 'blood', status: 'ready', lab: 'KDC Labs', memberId, collectedAt: null, reportedAt: '2026-11-20T10:00:00Z', flagged: 1, params: 8, reviewedByYou, patient: { memberId, name: 'Asha' },
+  });
+  beforeEach(() => useSession.setState({ token: 'ok' }));
+
+  it('pages GET doctor/reports and merges every shared patient’s reports, keeping review notes', async () => {
+    const { loadReportInbox } = require('../src/services/live/sync-records') as typeof import('../src/services/live/sync-records');
+    const { useRecords, countAwaiting } = require('../src/store/records') as typeof import('../src/store/records');
+    useRecords.setState({ reports: [{ id: 'R-1', name: 'Old', category: 'Blood Tests', date: '', lab: '', status: 'reviewed', flagged: 0, params: 0, patientId: '7', note: 'Looks fine' }, { id: 'X-9', name: 'Other', category: 'Imaging', date: '', lab: '', status: 'ready', flagged: 0, params: 0, patientId: '8' }] });
+    const first = Array.from({ length: 50 }, (_, i) => report(`R-${i + 1}`, 7, i === 0));
+    reply('doctor/reports', { status: 200, json: { code: 200, data: { rows: first, total: 51 } } }, { status: 200, json: { code: 200, data: { rows: [report('R-51', 12)], total: 51 } } });
+    await loadReportInbox();
+    const urls = calls.map((c) => c.url).filter((u) => u.includes('doctor/reports'));
+    expect(urls).toEqual(['https://api.test/api/v1/doctor/reports?status=ready&page=1&limit=50', 'https://api.test/api/v1/doctor/reports?status=ready&page=2&limit=50']);
+    const reports = useRecords.getState().reports;
+    expect(reports).toHaveLength(52);
+    expect(reports.find((r) => r.id === 'R-1')).toMatchObject({ status: 'reviewed', note: 'Looks fine', patientId: '7' });
+    expect(reports.find((r) => r.id === 'R-51')).toMatchObject({ status: 'ready', patientId: '12' });
+    expect(countAwaiting(reports)).toBe(51);
   });
 });
 

@@ -6,6 +6,7 @@
 import { upsertPatientStub } from './sync-records';
 import { useRecords } from '../../store/records';
 import type { Appointment, ApptStatus, BlockedTime, Mode, PendingAction, WorkingDay } from '../../types';
+import { OFFERED_MODES } from '../../types';
 import { useAppointments } from '../../store/appointments';
 import { useAvailability } from '../../store/availability';
 import { useConsultation } from '../../store/consultation';
@@ -95,7 +96,7 @@ export function toAppointment(a: ApiAppointment): Appointment {
     reason: a.reason ?? '',
     fee: a.fee,
     isFollowUp: a.isFollowUp,
-    ...(a.status === 'requested' ? { requested: true } : {}),
+    // A "requested" booking shows as upcoming: the server has no accept step, so there is nothing to accept.
     ...(a.awaitingNotes ? { awaitingNotes: true } : {}),
   };
 }
@@ -114,7 +115,7 @@ const DAYS: { day: string; short: string; weekday: number }[] = [
 export function toWeek(s: ApiSchedule): WorkingDay[] {
   return DAYS.map(({ day, short, weekday }) => {
     const d = s.days.find((x) => x.weekday === weekday);
-    return { day, short, on: Boolean(d?.on), sessions: (d?.sessions ?? []).map((x) => ({ from: from24(x.from), to: from24(x.to) })), modes: d?.modes ?? [] };
+    return { day, short, on: Boolean(d?.on), sessions: (d?.sessions ?? []).map((x) => ({ from: from24(x.from), to: from24(x.to) })), modes: (d?.modes ?? []).filter((m) => m !== 'audio') };
   });
 }
 
@@ -154,8 +155,8 @@ export function pendingFrom(appts: Appointment[], now = new Date()): PendingActi
     const behind = nowMin - Math.min(...overdue.map((a) => minutesOf(a.time)));
     actions.push({ id: 'pa0', kind: 'followup', title: `Running ${behind} minutes behind`, body: `${overdue.length} patient${overdue.length > 1 ? 's' : ''} affected · notify them of the new times`, action: 'Review', screen: 'dr-st-running-late' });
   }
-  // No list of reports across patients on the server yet: they are reviewed from each patient's record.
-  actions.push({ id: 'pa2', kind: 'report', title: 'Reports awaiting review', body: 'Open a patient to review their lab reports', action: 'Review', screen: 'dr-patients' });
+  // The count comes from the report inbox (GET /doctor/reports, sync-records.ts); hidden when there are none.
+  actions.push({ id: 'pa2', kind: 'report', title: 'Reports awaiting review', body: 'Lab reports shared with you by your patients', action: 'Review', screen: 'dr-reports' });
   return actions;
 }
 
@@ -236,7 +237,8 @@ export async function loadAvailability(): Promise<void> {
     // No break saved: none is shown (patients can book those hours), and saving keeps it that way.
     breakFrom: s.breakFrom ? from24(s.breakFrom) : '',
     breakTo: s.breakTo ? from24(s.breakTo) : '',
-    modesOffered: offered.length ? offered : ['video', 'audio', 'clinic'],
+    // Audio is no longer offered (an older schedule's audio was dropped by toWeek).
+    modesOffered: offered.length ? offered : [...OFFERED_MODES],
   });
   useAppointments.setState({ onDuty: s.onDuty });
 }

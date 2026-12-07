@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { seed } from '../mock-data/seed';
 import { services } from '../services';
 import type { BlockedTime, Mode, WorkingDay } from '../types';
+import { OFFERED_MODES } from '../types';
 import { persistStorage } from './storage';
 import { LIVE } from '../services/config';
 
@@ -32,7 +33,7 @@ export const useAvailability = create<AvailabilityState>()(
       duration: 15,
       breakFrom: '01:00 PM',
       breakTo: '02:00 PM',
-      modesOffered: ['video', 'audio', 'clinic'],
+      modesOffered: [...OFFERED_MODES],
       blocked: LIVE ? [] : seed.blocked(),
       saveSchedule: async (week, duration, breakFrom, breakTo, modes) => {
         if (LIVE) {

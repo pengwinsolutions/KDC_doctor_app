@@ -683,14 +683,23 @@ export function WorkspaceScreen() {
     nav.navigate('dr-rx-create')
   }
   const canRejoin = useCanRejoin(appt)
-  const rejoin = () => nav.navigate(beginConsultation(appt.id))
+  // Live: the call opens only once the server has started it again (its error shows otherwise).
+  const [rejoining, setRejoining] = React.useState(false)
+  const rejoin = async () => {
+    if (!LIVE) return nav.navigate(beginConsultation(appt.id))
+    setRejoining(true)
+    const screen = await startConsultation(appt.id)
+    setRejoining(false)
+    if (screen) nav.navigate(screen)
+  }
   // Not every consultation needs a prescription (a review, counselling, a clinic check), so it's a choice.
   const [confirmNoRx, setConfirmNoRx] = React.useState(false)
   const [completing, setCompleting] = React.useState(false)
   // The server needs these on every completed consultation (prescribing asks for them anyway).
   const notesMissing = [!d.chiefComplaint.trim() && 'chief complaint', d.diagnosis.length === 0 && 'diagnosis'].filter(Boolean) as string[]
   const complete = () => {
-    if (rx?.status === 'sent') nav.navigate(rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
+    // Live: the follow-up went out with the prescription (issuing it completed the visit); nothing to schedule after.
+    if (rx?.status === 'sent') nav.navigate(!LIVE && rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
     else setConfirmNoRx(true)
   }
   const completeNoRx = async () => {
@@ -756,7 +765,7 @@ export function WorkspaceScreen() {
         {canRejoin && (
           <Div className="flex-row items-center gap-3 rounded-tile bg-brand-50 p-3.5">
             <P className="min-w-0 flex-1 text-body-sm font-semibold text-brand-700">The call is still open. You can go back in.</P>
-            <Button size="sm" block={false} className="px-3.5" onClick={rejoin}>
+            <Button size="sm" block={false} className="px-3.5" onClick={rejoin} loading={rejoining}>
               Rejoin call
             </Button>
           </Div>
@@ -811,19 +820,27 @@ export function WorkspaceScreen() {
         </ClinicalSection>
 
         <ClinicalSection title="Follow-up" step={7} status={statusOf(6)}>
-          <Btn
-            onPress={() => {
-              ensureRxDraft(appt.id)
-              nav.navigate('dr-followup')
-            }}
-            className="tap flex-row w-full items-center justify-between rounded-[11px] bg-ink-50 px-3.5 py-3 text-left"
-          >
-            <Span className="flex-row items-center gap-2.5">
+          {LIVE && rx?.status === 'sent' ? (
+            /* Live: sent with the prescription; it can't be changed afterwards. */
+            <Div className="flex-row items-center gap-2.5 rounded-[11px] bg-ink-50 px-3.5 py-3">
               <CalendarClock className="h-[16px] w-[16px] text-ink-500" strokeWidth={2.2} />
-              <Span className="text-body-lg text-ink-700">{followUpDone ? rx?.followUp.date : 'Schedule a follow-up'}</Span>
-            </Span>
-            <ChevronRight className="h-[17px] w-[17px] text-ink-300" />
-          </Btn>
+              <P className="min-w-0 flex-1 text-body-lg text-ink-700">{rx.followUp.required ? `${rx.followUp.date || 'Advised'} · in the prescription` : 'No follow-up advised'}</P>
+            </Div>
+          ) : (
+            <Btn
+              onPress={() => {
+                ensureRxDraft(appt.id)
+                nav.navigate('dr-followup')
+              }}
+              className="tap flex-row w-full items-center justify-between rounded-[11px] bg-ink-50 px-3.5 py-3 text-left"
+            >
+              <Span className="flex-row items-center gap-2.5">
+                <CalendarClock className="h-[16px] w-[16px] text-ink-500" strokeWidth={2.2} />
+                <Span className="text-body-lg text-ink-700">{followUpDone ? rx?.followUp.date : 'Schedule a follow-up'}</Span>
+              </Span>
+              <ChevronRight className="h-[17px] w-[17px] text-ink-300" />
+            </Btn>
+          )}
         </ClinicalSection>
       </Div>
 

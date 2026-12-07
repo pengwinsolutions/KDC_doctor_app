@@ -5,8 +5,10 @@
  * - The patient list (GET /doctor/patients) loads with the rest of the app. It holds the
  *   patients whose record is shared with this doctor (a confirmed booking shares it).
  * - A patient's detail and reports load when the patient is opened (`loadPatient`). Every
- *   such read is logged on the server as an access to that record, so nothing is fetched
- *   for patients the doctor doesn't open.
+ *   such read is logged on the server as an access to that record.
+ * - The lab-report inbox (GET /doctor/reports): released reports of every patient sharing
+ *   their record, so the "awaiting review" count and list don't depend on opening each one
+ *   (`loadReportInbox`; the server logs it as an access too).
  * - Prescriptions: the doctor's list (GET /doctor/prescriptions); one in full on demand.
  */
 import type { ConsultationHistoryEntry, Mode, Patient, PrescribedMedicine, Prescription, PrescriptionSummary, Report, ReportDetail, ReportResult } from '../../types';
@@ -264,6 +266,24 @@ export async function loadPatient(id: string): Promise<void> {
   });
 }
 
+interface ApiInboxReport extends ApiReport {
+  patient: { memberId: number; name: string };
+}
+
+/**
+ * The lab-report inbox: released reports of every patient who shares their record, newest
+ * first (paged, the server allows 50 a page). Merged into the reports list: these replace
+ * what was known of the same reports (keeping a review note), the rest stay.
+ */
+export async function loadReportInbox(): Promise<void> {
+  const rows = await pages<ApiInboxReport>('doctor/reports?status=ready', 50, 500);
+  const codes = new Set(rows.map((r) => r.code));
+  useRecords.setState((s) => {
+    const notes = new Map(s.reports.filter((r) => r.note).map((r) => [r.id, r.note!]));
+    return { reports: [...rows.map((r) => toReport(r, notes.get(r.code))), ...s.reports.filter((r) => !codes.has(r.id))] };
+  });
+}
+
 /** One report with its results (on open). */
 export async function loadReport(code: string): Promise<void> {
   const r = await api.get<ApiReportDetail>(`doctor/reports/${encodeURIComponent(code)}`);
@@ -311,7 +331,7 @@ export function upsertPatientStub(stub: { id: string; name: string; age?: number
 registerDomain({
   name: 'records',
   async load() {
-    await Promise.all([loadPatients(), loadPrescriptions()]);
+    await Promise.all([loadPatients(), loadPrescriptions(), loadReportInbox()]);
   },
   clear() {
     useRecords.setState({ patients: [], reports: [], history: [], reportDetails: {} });

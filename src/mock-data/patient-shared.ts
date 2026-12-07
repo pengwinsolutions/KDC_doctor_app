@@ -405,13 +405,6 @@ export const consultationModes = [
     tag: 'Most booked',
   },
   {
-    id: 'audio' as ConsultMode,
-    label: 'Audio Consultation',
-    blurb: 'A private voice call. Ideal for follow-ups, report reviews and low-bandwidth areas.',
-    duration: '12 min',
-    icon: 'phone',
-  },
-  {
     id: 'clinic' as ConsultMode,
     label: 'In-Person Consultation',
     blurb: 'Visit the doctor at the clinic for physical examination and procedures.',

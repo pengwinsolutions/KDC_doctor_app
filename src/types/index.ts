@@ -1,4 +1,8 @@
+/** 'audio' stays only so past audio appointments still render: new consultations are video or in-person. */
 export type Mode = 'video' | 'audio' | 'clinic';
+export type OfferedMode = Exclude<Mode, 'audio'>;
+/** The consultation types a doctor can offer, price, schedule or filter by. */
+export const OFFERED_MODES: OfferedMode[] = ['video', 'clinic'];
 export type ApptStatus = 'waiting' | 'upcoming' | 'in-progress' | 'completed' | 'cancelled' | 'no-show';
 
 export interface Patient {
@@ -213,6 +217,10 @@ export interface VerificationDocument {
   file: string;
   size: string;
   state: DocumentState;
+  /** Live: false for an optional document (e.g. "other", uploaded only if the reviewer asks). Absent means required. */
+  required?: boolean;
+  /** Live: the reviewer's reason when the document was rejected. */
+  note?: string;
   /** Uploaded in this session, so the doctor may still remove it. */
   userUploaded?: boolean;
   /** 0–100 while an upload is running. */
@@ -235,6 +243,10 @@ export interface Qualification {
   degree: string;
   org: string;
   years: string;
+  /** Live: the reviewer's verdict on this qualification. */
+  state?: 'pending' | 'verified' | 'rejected';
+  /** Live: the reviewer's reason when it was rejected. */
+  note?: string;
 }
 
 export interface DoctorProfile {
@@ -268,6 +280,8 @@ export interface DoctorProfile {
   reviews: number;
   consults: number;
   verified: boolean;
+  /** Live: the account's standing (applicant, active, on_leave, suspended, inactive). */
+  accountStatus?: string;
   about: string;
   fees: Record<Mode, number>;
   modesEnabled: Record<Mode, boolean>;

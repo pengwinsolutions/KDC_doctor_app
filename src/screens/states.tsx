@@ -551,13 +551,14 @@ export function NoShowScreen() {
 export function PaymentPendingScreen() {
   const pending = useEarnings((st) => st.payout.pending)
   const next = useEarnings((st) => st.payout.nextPayout)
+  const clearanceHours = useEarnings((st) => st.clearanceHours)
   return (
     <StateScreen title="Earnings" tab="earnings">
       <StateBlock
         tone="caution"
         icon={<Clock className="h-[30px] w-[30px]" strokeWidth={1.8} />}
         title="Settlement in progress"
-        body={LIVE ? `${rupee(pending)} is clearing. It is released 48 hours after each consultation closes.` : `${rupee(pending)} from 14 consultations is clearing. It is released 48 hours after each consultation closes.`}
+        body={LIVE ? `${rupee(pending)} is clearing. It is released ${clearanceHours} hours after each consultation closes.` : `${rupee(pending)} from 14 consultations is clearing. It is released ${clearanceHours} hours after each consultation closes.`}
       />
       <Div className="mt-7 px-5">
         <Card elevation="tile">
@@ -613,7 +614,7 @@ export function PayoutFailedScreen() {
           ) : (
             <Button onClick={() => nav.navigate('dr-bank-edit')}>Update bank details</Button>
           )}
-          <Button variant="text" onClick={() => nav.navigate('dr-support')}>
+          <Button variant="text" onClick={() => nav.navigate('dr-support', { from: 'dr-st-payout-failed' })}>
             Contact support
           </Button>
         </Div>
@@ -662,9 +663,6 @@ export function VideoLostScreen() {
           <Div className="gap-2.5">
             <Button variant="onDark" onClick={() => nav.navigate('dr-video-call')}>
               Rejoin consultation
-            </Button>
-            <Button variant="onDark" onClick={() => nav.navigate('dr-audio-call')}>
-              Switch to audio
             </Button>
             <Button variant="danger" onClick={() => nav.navigate('dr-workspace')}>
               End and write notes

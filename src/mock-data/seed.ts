@@ -18,11 +18,11 @@ const seedAppointments = (): Appointment[] => [
   ...appointments.map((a) => appt(a, a.date.startsWith('Today') ? TODAY_KEY : '2026-10-04')),
   // Three more this week and four in the blocked 12–14 Oct window, as the blueprint's counts state.
   appt({ id: 'KDC-AP-88501', patientId: patients[2].id, mode: 'video', time: '10:00 AM', endTime: '10:15 AM', date: 'Wed, 8 Oct 2026', status: 'upcoming', reason: 'Six-month stent follow-up', fee: 800, isFollowUp: true }, '2026-10-08'),
-  appt({ id: 'KDC-AP-88502', patientId: patients[5].id, mode: 'audio', time: '11:00 AM', endTime: '11:12 AM', date: 'Thu, 9 Oct 2026', status: 'upcoming', reason: 'Blood pressure diary review', fee: 600, isFollowUp: true }, '2026-10-09'),
+  appt({ id: 'KDC-AP-88502', patientId: patients[5].id, mode: 'video', time: '11:00 AM', endTime: '11:15 AM', date: 'Thu, 9 Oct 2026', status: 'upcoming', reason: 'Blood pressure diary review', fee: 600, isFollowUp: true }, '2026-10-09'),
   appt({ id: 'KDC-AP-88503', patientId: patients[3].id, mode: 'video', time: '5:30 PM', endTime: '5:45 PM', date: 'Fri, 10 Oct 2026', status: 'upcoming', reason: 'Heart failure medication titration', fee: 800, isFollowUp: true }, '2026-10-10'),
   appt({ id: 'KDC-AP-88511', patientId: patients[0].id, mode: 'video', time: '9:30 AM', endTime: '9:45 AM', date: 'Mon, 12 Oct 2026', status: 'upcoming', reason: 'Home BP log review', fee: 800, isFollowUp: true }, '2026-10-12'),
   appt({ id: 'KDC-AP-88512', patientId: patients[1].id, mode: 'clinic', time: '6:00 PM', endTime: '6:20 PM', date: 'Mon, 12 Oct 2026', status: 'upcoming', reason: 'Diabetes and thyroid review', fee: 1000, isFollowUp: true, clinicRoom: 'Consulting Room 4, Block B' }, '2026-10-12'),
-  appt({ id: 'KDC-AP-88513', patientId: patients[7].id, mode: 'audio', time: '10:15 AM', endTime: '10:27 AM', date: 'Tue, 13 Oct 2026', status: 'upcoming', reason: 'Chest discomfort follow-up', fee: 600, isFollowUp: true }, '2026-10-13'),
+  appt({ id: 'KDC-AP-88513', patientId: patients[7].id, mode: 'video', time: '10:15 AM', endTime: '10:30 AM', date: 'Tue, 13 Oct 2026', status: 'upcoming', reason: 'Chest discomfort follow-up', fee: 600, isFollowUp: true }, '2026-10-13'),
   appt({ id: 'KDC-AP-88514', patientId: patients[4].id, mode: 'video', time: '5:45 PM', endTime: '6:00 PM', date: 'Wed, 14 Oct 2026', status: 'upcoming', reason: 'Holter result discussion', fee: 800, isFollowUp: true }, '2026-10-14'),
 ];
 
@@ -234,7 +234,7 @@ const seedDoctor = (): DoctorProfile => ({
   city: 'Hyderabad',
   pin: '500033',
   fees: { ...doctor.fees },
-  modesEnabled: { video: true, audio: true, clinic: true },
+  modesEnabled: { video: true, audio: false, clinic: true },
   freeFollowUp: true,
   acceptsInPerson: true,
 });

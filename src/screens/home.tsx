@@ -17,6 +17,7 @@ import {
 import { Screen, DEVICE, isTablet } from '../components/ui/Screen'
 import { Logo } from '../components/ui/Logo'
 import { Card, SectionHeader } from '../components/ui/Display'
+import { Banner } from '../components/ui/Feedback'
 import {
   DoctorAvatar,
   DoctorNav,
@@ -54,6 +55,13 @@ const QUICK = [
   { label: 'Availability', Icon: CalendarClock, screen: 'dr-availability' },
 ]
 
+/** Live: an account KDC+ has paused, as the doctor sees it on Home. */
+const ACCOUNT_NOTICE: Record<string, { tone: 'caution' | 'critical'; title: string; body: string }> = {
+  on_leave: { tone: 'caution', title: 'Your account is on leave', body: 'Patients can’t book you until KDC+ sets your account active again.' },
+  suspended: { tone: 'critical', title: 'Your account is suspended', body: 'You can’t take consultations or be booked. Contact KDC+ support to find out why.' },
+  inactive: { tone: 'critical', title: 'Your account is inactive', body: 'You can’t take consultations or be booked. Contact KDC+ support to reactivate it.' },
+}
+
 export function DoctorHomeScreen() {
   const nav = useNav()
   const doctor = useDoctor((s) => s.profile)
@@ -86,6 +94,7 @@ export function DoctorHomeScreen() {
         return appt && appt.status !== 'cancelled' ? [{ row, appt }] : []
       })
   const breaks = scheduleRows.filter((r) => !r.appt).length
+  const accountNotice = LIVE ? ACCOUNT_NOTICE[doctor.accountStatus ?? ''] : undefined
   const awaitingReports = countAwaiting(reports)
   const actions = pendingActions.flatMap((a) =>
     a.id === 'pa2'
@@ -124,6 +133,8 @@ export function DoctorHomeScreen() {
     }
     if (a.patientId && a.screen === 'dr-followup') openPrescriptionForPatient(a.patientId)
     else if (a.patientId) selectPatient(a.patientId)
+    // Live: the report inbox across patients (no one patient chosen).
+    else if (LIVE && a.screen === 'dr-reports') selectPatient('')
     nav.navigate(a.screen)
   }
 
@@ -172,6 +183,19 @@ export function DoctorHomeScreen() {
           </Div>
         </Div>
 
+        {/* Live: the account is on leave, suspended or inactive (set by KDC+), so patients can't book. */}
+        {accountNotice && (
+          <Div className="mx-5 mt-4">
+            <Banner
+              tone={accountNotice.tone}
+              icon={<AlertTriangle className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+              title={accountNotice.title}
+              body={accountNotice.body}
+              action="Contact support"
+              onAction={() => nav.navigate('dr-support', { from: 'dr-home' })}
+            />
+          </Div>
+        )}
         {/* Not verified yet: the rest of the registration is finished from here. */}
         <RegistrationChecklist />
         {/* Verified but no (working) bank account: earnings can't be paid out yet. */}
@@ -239,11 +263,11 @@ export function DoctorHomeScreen() {
                       </P>
                     </Div>
                     <Btn
-                      onPress={() => (a.requested ? acceptRequest(a.id) : join(a))}
+                      onPress={() => (!LIVE && a.requested ? acceptRequest(a.id) : join(a))}
                       className="tap flex-row h-[34px] shrink-0 items-center gap-1.5 rounded-chip bg-brand-600 px-4 text-body-sm font-bold text-white shadow-cta"
                     >
                       <Icon className="h-[14px] w-[14px]" strokeWidth={2.4} />
-                      {a.requested ? 'Accept' : 'Join'}
+                      {!LIVE && a.requested ? 'Accept' : 'Join'}
                     </Btn>
                   </Div>
                 )

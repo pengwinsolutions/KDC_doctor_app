@@ -3,14 +3,14 @@ import type { PickedFile } from '../../types';
 import { api, request, upload } from './http';
 import { loadTicket } from './sync-account';
 
-/** Support tickets (/me/support-tickets). The app's form has no topic picker, so tickets are filed under "Other". */
+/** Support tickets (/me/support-tickets), filed under the topic the doctor chose ("Other" if none). */
 export const liveSupportService: SupportService = {
   async reply(ticketId, text) {
     await api.post(`me/support-tickets/${encodeURIComponent(ticketId)}/messages`, { text });
     await loadTicket(ticketId);
   },
-  async create(subject, description) {
-    const t = await api.post<{ id: string }>('me/support-tickets', { subject: subject.trim(), category: 'Other', description: description.trim() });
+  async create(subject, description, category = 'Other') {
+    const t = await api.post<{ id: string }>('me/support-tickets', { subject: subject.trim(), category, description: description.trim() });
     await loadTicket(t.id);
     return { id: t.id };
   },

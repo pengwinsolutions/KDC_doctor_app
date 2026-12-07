@@ -95,7 +95,13 @@ export interface ApiProfile {
   qualifications: ApiQualification[];
 }
 
-export const toQualification = (q: ApiQualification): Qualification => ({ degree: q.degree, org: q.institution, years: `${q.yearFrom} – ${q.yearTo ?? 'Present'}` });
+export const toQualification = (q: ApiQualification): Qualification => ({
+  degree: q.degree,
+  org: q.institution,
+  years: `${q.yearFrom} – ${q.yearTo ?? 'Present'}`,
+  state: q.state,
+  ...(q.note ? { note: q.note } : {}),
+});
 
 export function toProfile(p: ApiProfile): DoctorProfile {
   // Older accounts may hold the name as typed ("Dr.ram"); show it tidied.
@@ -133,6 +139,7 @@ export function toProfile(p: ApiProfile): DoctorProfile {
     reviews: p.reviews,
     consults: p.consults,
     verified: p.verified,
+    accountStatus: p.status,
     about: p.about ?? '',
     fees: { video: p.fees.video ?? 0, audio: p.fees.audio ?? 0, clinic: p.fees.clinic ?? 0 },
     modesEnabled: { ...p.modes },
@@ -190,6 +197,8 @@ export async function loadVerification(): Promise<VerificationStatus> {
     file: d.file?.name ?? '',
     size: d.file ? formatSize(d.file.sizeBytes) : '',
     state: d.state,
+    required: d.required,
+    ...(d.note ? { note: d.note } : {}),
     // Before submission the doctor may still swap or remove a file.
     userUploaded: v.canEdit && Boolean(d.file),
   }));

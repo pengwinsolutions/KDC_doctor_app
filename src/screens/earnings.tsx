@@ -119,7 +119,8 @@ export function EarningsScreen() {
           <Card elevation="tile">
             <P className="mb-3 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">By consultation type</P>
             <Div className="gap-3">
-              {(['video', 'audio', 'clinic'] as const).map((m) => {
+              {/* Audio is no longer offered: its row shows only for past audio earnings. */}
+              {(['video', 'audio', 'clinic'] as const).filter((m) => m !== 'audio' || earnings.byMode.audio > 0).map((m) => {
                 const { Icon, full } = MODE[m]
                 const v = earnings.byMode[m]
                 const pct = Math.round((v / modeTotal) * 100)
@@ -129,7 +130,7 @@ export function EarningsScreen() {
                       <Icon className="h-[14px] w-[14px] shrink-0 text-ink-500" strokeWidth={2.2} />
                       <Span className="min-w-0 flex-1 truncate text-body-sm font-medium text-ink-700">{full}</Span>
                       <Span className="shrink-0 text-body-sm font-bold tabular-nums text-ink-900">{rupee(v)}</Span>
-                      <Span className="w-[32px] shrink-0 text-right text-caption tabular-nums text-ink-400">{pct}%</Span>
+                      <P className="w-[40px] shrink-0 text-right text-caption tabular-nums text-ink-400" numberOfLines={1}>{pct}%</P>
                     </Div>
                     <Div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-ink-100">
                       <Div className="h-full rounded-full bg-brand-600" style={{ width: `${pct}%` }} />
@@ -317,7 +318,7 @@ export function PayoutScreen() {
             >
               <P className="text-caption text-ink-400">Pending clearance</P>
               <P className="mt-1 text-title-sm tabular-nums text-ink-900">{rupee(payout.pending)}</P>
-              <P className="mt-0.5 text-caption text-brand-600">Consultations under 48 h →</P>
+              <P className="mt-0.5 text-caption text-brand-600">Consultations under {clearanceHours} h →</P>
             </Btn>
             <Div className="px-4 py-3.5">
               <P className="text-caption text-ink-400">Last payout</P>

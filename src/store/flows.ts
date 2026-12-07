@@ -55,9 +55,9 @@ export async function setOnDuty(on: boolean): Promise<boolean> {
   return true;
 }
 
-/** A patient request has to be accepted before it behaves like a booked visit. */
+/** A patient request has to be accepted before it behaves like a booked visit (demo only: the server has no accept step). */
 export function acceptRequest(apptId: string) {
-  if (LIVE) return liveSchedule.acceptRequest(apptId);
+  if (LIVE) return;
   useAppointments.getState().acceptRequest(apptId);
 }
 

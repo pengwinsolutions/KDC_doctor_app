@@ -114,7 +114,7 @@ function useChecklist(): { items: Item[]; allDone: boolean } {
     {
       key: 'fees',
       title: 'Consultation fees',
-      detail: 'Video, audio and in-person fees',
+      detail: 'Video and in-person fees',
       done: !has('fees'),
       Icon: IndianRupee,
       open: () => nav.navigate('dr-fees'),

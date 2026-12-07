@@ -40,12 +40,15 @@ export function Button({
   icon,
   iconRight,
   className = '',
+  fit = false,
   ...rest
 }: Record<string, any> & {
   variant?: Variant
   size?: Size
   block?: boolean
   loading?: boolean
+  /** Keep the label on one line, shrinking it a little when space is tight (small side-by-side buttons). */
+  fit?: boolean
   icon?: React.ReactNode
   iconRight?: React.ReactNode
 }) {
@@ -62,7 +65,13 @@ export function Button({
       ) : (
         <>
           {icon}
-          <Span>{children}</Span>
+          {fit ? (
+            <Span numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              {children}
+            </Span>
+          ) : (
+            <Span>{children}</Span>
+          )}
           {iconRight}
         </>
       )}
