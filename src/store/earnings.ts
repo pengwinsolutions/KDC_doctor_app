@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { seed } from '../mock-data/seed';
-import type { EarningRow, EarningsSummary, FailedPayout, Mode, Payout } from '../types';
+import type { EarningRow, EarningsSummary, FailedPayout, Mode, Payout, PayoutRecord } from '../types';
 import { recordDate, TODAY_KEY } from '../utils/date';
 import { persistStorage } from './storage';
 import { LIVE } from '../services/config';
@@ -26,6 +26,8 @@ interface EarningsState {
   summary: EarningsSummary;
   rows: EarningRow[];
   payout: Payout;
+  /** Live: recent payouts, newest first (the demo has none). */
+  history: PayoutRecord[];
   /** Live: the platform fee KDC+ keeps, in percent (the demo shows 12). */
   commissionPct: number;
   /** Live: hours before an earning can be paid out. */
@@ -61,6 +63,7 @@ export const useEarnings = create<EarningsState>()(
       summary: LIVE ? EMPTY_SUMMARY : seed.earnings(),
       rows: LIVE ? [] : seed.earningRows(),
       payout: LIVE ? EMPTY_PAYOUT : seed.payout(),
+      history: [],
       commissionPct: 12,
       clearanceHours: 48,
       // Live: the server writes earnings (and payout failures); the app reloads them instead.

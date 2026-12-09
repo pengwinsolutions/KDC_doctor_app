@@ -251,6 +251,11 @@ export function EditAvailabilityScreen() {
   const modesEnabled = useDoctor((st) => st.profile.modesEnabled)
   /* Live: the server books a type only when it is switched on with a fee (Consultation fees). */
   const bookable = (m: Mode) => !LIVE || (modesEnabled[m] && fees[m] > 0)
+  /* No type is bookable yet (a new doctor): the hours can be saved once a fee is set in Consultation fees. */
+  const needsFee = LIVE && !OFFERED_MODES.some((m) => bookable(m))
+  /* Save with no fee yet: Consultation fees opens on top (this screen keeps the edits) and the hours save on return. */
+  const awaitingFee = React.useRef(false)
+  const openFees = () => nav.navigate('dr-fees', { from: 'dr-edit-availability' })
   const appointments = useAppointments((st) => st.appointments)
   const [editing, setEditing] = React.useState(0)
   const [copyTo, setCopyTo] = React.useState<number[]>([])
@@ -319,6 +324,8 @@ export function EditAvailabilityScreen() {
     showToast('Couldn’t save the schedule', 'critical', message)
   }
   const onInvalid = (errors: any) => {
+    // The auto-save after the fee didn't run: a later manual save is an ordinary one.
+    afterFeeRef.current = false
     const dayIdx = Array.isArray(errors.days) ? errors.days.findIndex((d: any) => d) : -1
     if (dayIdx >= 0) {
       const d = errors.days[dayIdx]
@@ -330,13 +337,17 @@ export function EditAvailabilityScreen() {
     showProblem(null, 'Check the highlighted fields.')
   }
   const [saving, setSaving] = React.useState(false)
+  const afterFeeRef = React.useRef(false)
   const submit = form.handleSubmit(async (v) => {
+    const afterFee = afterFeeRef.current
+    afterFeeRef.current = false
     // Every working day takes the consultation types the doctor offers on Consultation fees (switched on, with a fee);
     // they are chosen there only, not on this screen.
     const offered = (LIVE ? (OFFERED_MODES as Mode[]) : v.modesOffered).filter((m) => m !== 'audio' && bookable(m))
     if (!offered.length) {
-      showToast('Set your consultation fees first', 'critical', 'Patients can book only the types you offer with a fee. Opening Consultation fees.')
-      nav.navigate('dr-fees')
+      awaitingFee.current = true
+      showToast('Set your consultation fee', 'caution', 'Your hours are saved as soon as your fee is.')
+      openFees()
       return
     }
     const days = v.days.map((d) => (d.on ? { ...d, modes: offered } : d))
@@ -355,11 +366,24 @@ export function EditAvailabilityScreen() {
       setSaving(false)
     }
     showToast('Schedule saved')
-    // Opened from the clinic screen: back there, where the new hours now show.
-    // Opened from the registration checklist (Home) or another screen: back there once saved.
-    if (nav.from === 'dr-clinic' || nav.from === 'dr-home') nav.back()
-    else nav.navigate('dr-availability')
+    // Saved right after the fee (Consultation fees was just done): back to where the schedule was opened from.
+    if (afterFee) {
+      if (nav.from === 'dr-clinic' || nav.from === 'dr-home') nav.back()
+      else nav.navigate('dr-availability')
+      return
+    }
+    // Next step: Consultation fees, in place of this screen (saving fees then goes back to where the schedule was opened from).
+    nav.navigate('dr-fees', { replace: true, from: nav.from })
   }, onInvalid)
+
+  // Back from Consultation fees with a fee now set: finish the save the doctor started.
+  React.useEffect(() => {
+    if (!needsFee && awaitingFee.current) {
+      awaitingFee.current = false
+      afterFeeRef.current = true
+      void submit()
+    }
+  }, [needsFee]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const booked = bookedThisWeek(appointments)
 

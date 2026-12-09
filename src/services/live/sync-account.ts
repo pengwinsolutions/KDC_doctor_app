@@ -3,6 +3,7 @@
  * qualifications, verification, earnings and payouts, the bank account, the inbox and
  * support tickets. Each loader can be called on its own after a change.
  */
+import { showToast } from '../../store/toast';
 import { api } from './http';
 import { notificationTarget } from './notifications';
 import { registerDomain } from './sync';
@@ -22,6 +23,7 @@ import type {
   Mode,
   NotificationCategory,
   Payout,
+  PayoutRecord,
   Qualification,
   SupportTicket,
   TicketMessage,
@@ -67,6 +69,7 @@ export interface ApiProfile {
   verified: boolean;
   name: string;
   title: string | null;
+  gender?: 'male' | 'female' | 'other' | null;
   qualification: string | null;
   specialty: { id: number; name: string; practitionerTitle: string } | null;
   subSpecialty: string | null;
@@ -110,6 +113,7 @@ export function toProfile(p: ApiProfile): DoctorProfile {
   const parts = bare.split(/\s+/);
   return {
     ...EMPTY_PROFILE,
+    gender: p.gender ?? '',
     id: p.code,
     name,
     shortName: `Dr. ${parts[parts.length - 1] ?? bare}`,
@@ -233,6 +237,7 @@ interface ApiSummary extends EarningsSummary {
   payout: {
     available: number;
     pending: number;
+    inTransit?: number;
     lastPayout: { amount: number; date: string | null; code: string } | null;
     nextPayout: { date: string; cycle: string };
     failed: { code: string; amount: number; attempted: string; account: string | null; reason: string } | null;
@@ -249,19 +254,34 @@ interface ApiEarningRow {
   mode: Mode;
   amount: number;
   status: 'settled' | 'processing' | 'no-show';
+  kind?: EarningRow['kind'];
+  fee?: number;
+  commission?: number;
 }
 
 export function toPayout(p: ApiSummary['payout']): Payout {
   return {
     available: p.available,
     pending: p.pending,
+    inTransit: p.inTransit ?? 0,
     lastPayout: p.lastPayout ? { amount: p.lastPayout.amount, date: dateOf(p.lastPayout.date) } : { amount: 0, date: '—' },
     nextPayout: { date: recordDate(p.nextPayout.date), cycle: p.nextPayout.cycle },
     ...(p.failed ? { failed: { amount: p.failed.amount, attempted: stampOf(p.failed.attempted), account: p.failed.account ?? 'your bank account', reason: p.failed.reason } } : {}),
   };
 }
 
+interface ApiPayoutRecord extends Omit<PayoutRecord, 'paidAt'> {
+  paidAt: string | null;
+}
+
+/** GET doctor/payouts: the latest payouts, newest first. */
+export async function loadPayouts(): Promise<void> {
+  const page = await api.get<{ rows: ApiPayoutRecord[] }>('doctor/payouts?page=1&limit=24');
+  useEarnings.setState({ history: page.rows.map((p) => ({ ...p, cycle: recordDate(p.cycle.slice(0, 10)), paidAt: dateOf(p.paidAt) })) });
+}
+
 export async function loadEarnings(): Promise<void> {
+  void loadPayouts().catch(() => undefined);
   const [s, page] = await Promise.all([api.get<ApiSummary>('doctor/earnings/summary'), api.get<{ rows: ApiEarningRow[] }>('doctor/earnings?page=1&limit=100')]);
   const summary: EarningsSummary = {
     today: s.today,
@@ -274,8 +294,33 @@ export async function loadEarnings(): Promise<void> {
     monthSeries: s.monthSeries,
     settledThisMonth: s.settledThisMonth,
   };
-  const rows: EarningRow[] = page.rows.map((r) => ({ id: r.id, date: dateOf(r.date), apptId: r.apptId, patient: r.patient ?? '', mode: r.mode, amount: r.amount, status: r.status }));
+  const rows: EarningRow[] = page.rows.map((r) => ({ id: r.id, date: dateOf(r.date), apptId: r.apptId, patient: r.patient ?? '', mode: r.mode, amount: r.amount, status: r.status, kind: r.kind, fee: r.fee, commission: r.commission }));
   useEarnings.setState({ summary, rows, payout: toPayout(s.payout), commissionPct: s.commissionPct, clearanceHours: s.payout.clearanceHours });
+}
+
+/**
+ * After a case is closed: the server credits the doctor's earnings as it completes (the earnings
+ * read syncs first), so reload them and say what was added for that appointment. Quiet when
+ * nothing new was credited (a free follow-up has no fee) or the reload fails; the next sync catches up.
+ * Without the appointment it falls back to the change in the balance, which needs figures loaded before.
+ */
+export async function creditAfterClose(apptId?: string): Promise<void> {
+  const prior = useEarnings.getState();
+  const isConsult = (r: EarningRow) => r.apptId === apptId && (r.kind ?? 'consultation') === 'consultation';
+  const already = apptId ? prior.rows.some(isConsult) : false;
+  const before = prior.payout.pending + prior.payout.available;
+  const loaded = prior.rows.length > 0 || prior.payout !== EMPTY_PAYOUT;
+  try {
+    await loadEarnings();
+  } catch {
+    return;
+  }
+  const { payout, clearanceHours, rows } = useEarnings.getState();
+  const row = apptId ? rows.find(isConsult) : undefined;
+  const added = apptId ? (already ? 0 : (row?.amount ?? 0)) : loaded ? Math.round((payout.pending + payout.available - before) * 100) / 100 : 0;
+  if (added > 0) {
+    showToast(`₹${added.toLocaleString('en-IN')} added to your earnings`, 'success', `Paid out with your next payout, ${clearanceHours} hours after the visit.`);
+  }
 }
 
 /* ------------------------------------------------------------------ Bank */
@@ -429,7 +474,7 @@ export async function loadAccount(): Promise<void> {
 export function clearAccount() {
   useDoctor.setState({ profile: EMPTY_PROFILE, qualifications: [] });
   useVerification.setState({ status: 'pending', serverStatus: 'draft', canSubmit: false, missingItems: [], submitted: '', expected: '', rejectionReason: '', declared: EMPTY_DECLARED, documents: [], uploadError: null });
-  useEarnings.setState({ summary: EMPTY_SUMMARY, rows: [], payout: EMPTY_PAYOUT });
+  useEarnings.setState({ summary: EMPTY_SUMMARY, rows: [], payout: EMPTY_PAYOUT, history: [] });
   useBank.setState({ bank: EMPTY_BANK, hasAccount: false, failure: null });
   useNotifications.setState({ items: [] });
   useSupport.setState({ tickets: [] });

@@ -65,10 +65,10 @@ import { TICKET_CATEGORIES, type TicketCategory } from '../services/support'
 import { attachToTicket, loadHelp, type HelpAnswer, type HelpTopic } from '../services/live/support'
 import { ReadOnlyField } from './auth'
 import { listDevices, signOutDevice, type SignedInDevice } from '../services/live/sessions'
-import type { DoctorNotification, NotificationCategory, OfferedMode, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
+import type { DoctorNotification, DoctorProfile, NotificationCategory, OfferedMode, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
 import { OFFERED_MODES } from '../types'
 import {
-  bankSchema, clinicSchema, digits, feesSchema, netEarning, panSchema, passwordSchema, professionalInfoSchema, professionalInfoLiveSchema, qualificationSchema,
+  bankSchema, clinicSchema, digits, feesSchema, netEarning, panSchema, passwordSchema, professionalInfoSchema, professionalInfoLiveSchema, GENDER_OPTIONS, qualificationSchema,
   ticketSchema, type BankForm, type FeesForm,
 } from '../validation/schemas'
 
@@ -276,6 +276,7 @@ export function ProfessionalInfoScreen() {
   const saveProfile = useDoctor((st) => st.saveProfile)
   const saveQualifications = useDoctor((st) => st.saveQualifications)
   const form = useZodForm(LIVE ? professionalInfoLiveSchema : professionalInfoSchema, {
+    gender: doctor.gender ? doctor.gender.charAt(0).toUpperCase() + doctor.gender.slice(1) : '',
     specialization: doctor.specialization,
     subSpecialization: doctor.subSpecialization,
     experience: experienceLabel(doctor.experience),
@@ -306,7 +307,7 @@ export function ProfessionalInfoScreen() {
 
   const save = form.handleSubmit(async (v) => {
     try {
-      await saveProfile({ ...v, experience: parseInt(v.experience, 10) })
+      await saveProfile({ ...v, gender: (v.gender.toLowerCase() || undefined) as DoctorProfile['gender'], experience: parseInt(v.experience, 10) })
     } catch (e) {
       showToast('Couldn’t save', 'critical', e instanceof Error ? e.message : undefined)
       return
@@ -350,6 +351,7 @@ export function ProfessionalInfoScreen() {
               <FormSelect control={form.control} name="specialization" label="Primary specialization" options={SPECIALIZATIONS} />
             )}
             <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={SUB_SPECIALIZATIONS} />
+            <FormSelect control={form.control} name="gender" label="Gender" options={[...GENDER_OPTIONS]} />
             <FormSelect control={form.control} name="experience" label="Years of experience" options={EXPERIENCE_OPTIONS} />
           </Div>
         </Card>

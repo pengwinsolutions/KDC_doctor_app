@@ -15,13 +15,16 @@ interface SessionState {
   requestOtp: (mobile: string, password: string) => Promise<void>;
   requestRecovery: (mobile: string) => Promise<void>;
   /** Registration: creates the doctor account; the SMS code then signs in. */
-  requestRegistration: (details: { name: string; mobile: string; email?: string; password: string }) => Promise<void>;
+  requestRegistration: (details: { name: string; gender?: string; mobile: string; email?: string; password: string }) => Promise<void>;
   verifyOtp: (code: string) => Promise<void>;
   resendOtp: () => Promise<void>;
   /** Recovery: the code and a new password. Afterwards the doctor signs in with it. */
   resetPassword: (code: string, newPassword: string) => Promise<void>;
   logout: () => void;
 }
+
+/** Asked at registration; saved to the profile once the code signs the doctor in (sign-up itself doesn't take it). */
+let pendingGender: string | null = null;
 
 export const useSession = create<SessionState>()(
   persist(
@@ -31,13 +34,16 @@ export const useSession = create<SessionState>()(
       otpMobile: null,
       otpMode: 'login',
       requestOtp: async (mobile, password) => {
+        pendingGender = null;
         const normalized = digits(mobile);
         await services.auth.login(normalized, password);
         set({ otpMobile: normalized, otpMode: 'login' });
       },
       requestRegistration: async (details) => {
         const normalized = digits(details.mobile);
-        await services.auth.register({ ...details, mobile: normalized });
+        const { gender, ...account } = details;
+        await services.auth.register({ ...account, mobile: normalized });
+        pendingGender = gender || null;
         set({ otpMobile: normalized, otpMode: 'login' });
       },
       requestRecovery: async (mobile) => {
@@ -48,6 +54,13 @@ export const useSession = create<SessionState>()(
       verifyOtp: async (code) => {
         const { token, mobile } = await services.auth.verifyOtp(get().otpMobile ?? '', code);
         set({ token, mobile, otpMobile: null });
+        if (pendingGender) {
+          const gender = pendingGender.toLowerCase() as 'male' | 'female' | 'other';
+          pendingGender = null;
+          // Best effort: the declaration asks again (pre-filled) if this didn't reach the server.
+          const { useDoctor } = require('./doctor') as typeof import('./doctor');
+          await useDoctor.getState().saveProfile({ gender }).catch(() => undefined);
+        }
       },
       resendOtp: async () => {
         await services.auth.resendOtp(get().otpMobile ?? '');

@@ -436,12 +436,39 @@ export function EarningRow({
   row,
   last,
 }: {
-  row: { date: string; apptId: string; patient: string; mode: Mode; amount: number; status: 'settled' | 'processing' | 'no-show' }
+  row: {
+    date: string
+    apptId: string
+    patient: string
+    mode: Mode
+    amount: number
+    status: 'settled' | 'processing' | 'no-show'
+    kind?: 'consultation' | 'no_show' | 'late_cancel' | 'reversal'
+    fee?: number
+    commission?: number
+  }
   last?: boolean
 }) {
   const { Icon } = MODE[row.mode]
-  const tone =
-    row.status === 'settled' ? 'text-vital-700' : row.status === 'processing' ? 'text-caution-700' : 'text-ink-400'
+  // Live: a refunded consultation taken back out shows as a deduction, not as money on its way.
+  const refund = row.kind === 'reversal'
+  const tone = refund
+    ? 'text-critical-700'
+    : row.status === 'settled'
+      ? 'text-vital-700'
+      : row.status === 'processing'
+        ? 'text-caution-700'
+        : 'text-ink-400'
+  const label = refund
+    ? row.status === 'settled'
+      ? 'Refund · deducted'
+      : 'Refund'
+    : row.kind === 'late_cancel'
+      ? `Late cancel · ${row.status}`
+      : row.status === 'no-show'
+        ? 'No-show'
+        : row.status
+  const money = (n: number) => (n < 0 ? `−${rupee(Math.abs(n))}` : rupee(n))
   return (
     <Div className={`flex-row items-center gap-3.5 bg-white px-4 py-3 ${last ? '' : 'border-b-[0.5px] border-ink-900/10'}`}>
       <Span className="flex-col h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-ink-50">
@@ -452,13 +479,19 @@ export function EarningRow({
         <P className="truncate text-caption tabular-nums text-ink-400">
           {row.date} · {row.apptId}
         </P>
+        {/* Live: the fee and the platform fee taken off it, so each line can be checked. */}
+        {!refund && row.fee !== undefined && row.commission !== undefined && row.fee > 0 ? (
+          <P className="truncate text-caption tabular-nums text-ink-400">
+            Fee {money(row.fee)} − platform fee {money(row.commission)}
+          </P>
+        ) : null}
       </Div>
       <Div className="shrink-0 text-right">
-        <P className={`text-body-lg font-bold tabular-nums ${row.amount ? 'text-ink-900' : 'text-ink-300'}`}>
-          {row.amount ? rupee(row.amount) : '—'}
+        <P className={`text-body-lg font-bold tabular-nums ${refund ? 'text-critical-700' : row.amount ? 'text-ink-900' : 'text-ink-300'}`}>
+          {row.amount ? money(row.amount) : '—'}
         </P>
         <P className={`text-caption font-semibold capitalize ${tone}`}>
-          {row.status === 'no-show' ? 'No-show' : row.status}
+          {label}
         </P>
       </Div>
     </Div>

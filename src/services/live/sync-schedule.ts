@@ -12,6 +12,7 @@ import { useAvailability } from '../../store/availability';
 import { useConsultation } from '../../store/consultation';
 import { longDate, minutesOf, setTodayKey, shortDate, timeLabel, TODAY_KEY } from '../../utils/date';
 import { api } from './http';
+import { setVisitReports, type VisitReport } from '../../store/visitReports';
 import { registerDomain } from './sync';
 
 /* ------------------------------------------------------------- Shapes */
@@ -196,6 +197,8 @@ export async function loadAppointments(): Promise<Appointment[]> {
 /** GET doctor/appointments/:code: the booking plus the patient's medical details (logged on the server as a record read). */
 interface ApiAppointmentDetail extends ApiAppointment {
   medical: { bloodGroup: string | null; allergies: string[]; conditions: string[]; medications: string[] } | null;
+  /** Reports the patient shared for this visit (empty when the doctor may not read them). */
+  documents?: { id: number; kind: VisitReport['kind']; title: string; sharedAt: string; viewedAt: string | null }[];
 }
 
 const fresh = new Map<string, number>();
@@ -213,6 +216,7 @@ export async function loadAppointment(code: string, force = false): Promise<Appo
   const d = await api.get<ApiAppointmentDetail>(`doctor/appointments/${encodeURIComponent(code)}`);
   fresh.set(code, Date.now());
   const appt = toAppointment(d);
+  setVisitReports(appt.id, (d.documents ?? []).map((r) => ({ id: r.id, kind: r.kind, title: r.title, sharedAt: r.sharedAt, viewed: Boolean(r.viewedAt) })));
   useAppointments.setState((s) => ({ appointments: s.appointments.some((a) => a.id === appt.id) ? s.appointments.map((a) => (a.id === appt.id ? appt : a)) : [...s.appointments, appt] }));
   if (d.patient.memberId !== null) {
     const id = String(d.patient.memberId);

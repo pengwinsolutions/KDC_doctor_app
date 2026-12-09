@@ -199,6 +199,9 @@ export interface Prescription {
   status: PrescriptionStatus;
   /** Set when the doctor has opened the review step at least once. */
   reviewed?: boolean;
+  /** Live: in-clinic consultations send the issued prescription to the nearest partner pharmacy too. */
+  mode?: 'video' | 'audio' | 'clinic';
+  pharmacy?: { name: string; address: string | null; matchedBy: string; status: 'new' | 'viewed' | 'dispensed' | 'withdrawn' };
 }
 
 export interface AllergyConflict {
@@ -237,6 +240,8 @@ export interface DeclaredDetails {
   additionalSpecializations?: string[];
   qualification: string;
   experience: number;
+  /** Asked at registration with the rest of the personal details; saved on the doctor's profile. */
+  gender?: string;
 }
 
 export interface Qualification {
@@ -252,6 +257,8 @@ export interface Qualification {
 export interface DoctorProfile {
   id: string;
   name: string;
+  /** Live: as the doctor gave it at registration ('' until then). Admin and patients see it. */
+  gender?: 'male' | 'female' | 'other' | '';
   shortName: string;
   firstName: string;
   photo: string;
@@ -324,6 +331,11 @@ export interface EarningRow {
   mode: Mode;
   amount: number;
   status: 'settled' | 'processing' | 'no-show';
+  /** Live: what earned it; a `reversal` is a refunded consultation taken back out (a negative amount). */
+  kind?: 'consultation' | 'no_show' | 'late_cancel' | 'reversal';
+  /** Live: the fee it was earned on and the KDC+ platform fee taken off it (amount = fee − commission). */
+  fee?: number;
+  commission?: number;
 }
 
 export interface EarningsSummary {
@@ -351,6 +363,25 @@ export interface Payout {
   lastPayout: { amount: number; date: string };
   nextPayout: { date: string; cycle: string };
   failed?: FailedPayout;
+  /** Live: sent to the bank and not yet confirmed paid (before TDS). */
+  inTransit?: number;
+}
+
+/** Live: one payout in the doctor's history (GET doctor/payouts). */
+export interface PayoutRecord {
+  code: string;
+  /** "18 Nov 2026" */
+  cycle: string;
+  consults: number;
+  gross: number;
+  commission: number;
+  tds: number;
+  net: number;
+  status: 'scheduled' | 'on_hold' | 'processing' | 'paid' | 'failed';
+  bank: string | null;
+  utr: string | null;
+  paidAt: string;
+  failureReason: string | null;
 }
 
 export type BankStatus = 'verified' | 'verifying';

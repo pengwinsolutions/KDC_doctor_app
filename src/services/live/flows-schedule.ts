@@ -15,6 +15,7 @@ import { minutesOf, TODAY_KEY } from '../../utils/date';
 import { ServiceError } from '../errors';
 import { addBlockLive } from './availability';
 import { api } from './http';
+import { creditAfterClose } from './sync-account';
 import { loadAppointments, loadBlocks, loadSchedule as loadAll } from './sync-schedule';
 
 const apptOf = (id: string) => useAppointments.getState().appointments.find((a) => a.id === id);
@@ -129,6 +130,7 @@ export async function completeWithoutPrescription(apptId: string): Promise<boole
     useConsultation.getState().endCall();
     useAppointments.getState().patch(apptId, { status: 'completed' });
     refresh();
+    void creditAfterClose(apptId);
     return true;
   } catch (e) {
     showToast(messageOf(e, 'Couldn’t complete the consultation'), 'critical');

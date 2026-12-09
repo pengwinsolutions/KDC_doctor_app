@@ -31,6 +31,7 @@ import { Input } from '../components/ui/Inputs'
 import { Card, MetaChip, ProgressBar } from '../components/ui/Display'
 import { ModalSheet } from '../components/ui/Feedback'
 import { ClinicalSection, MODE, PatientAvatar, PatientMeta } from '../components/doctor/index'
+import { VisitReportsCard } from '../components/doctor/VisitReports'
 import { consultationDraft } from '../mock-data/mock'
 import { AUDIO_DEFAULT_APPT_ID, DEFAULT_APPT_ID } from '../mock-data/seed'
 import { useNav } from '../navigation/navigation'
@@ -770,6 +771,9 @@ export function WorkspaceScreen() {
             </Button>
           </Div>
         )}
+
+        {/* Live: what the patient shared for this visit, to read while writing the notes. */}
+        <VisitReportsCard code={appt.id} />
 
         <ClinicalSection title="Chief complaint" step={1} status={statusOf(0)} action="Edit" onAction={() => nav.navigate('dr-notes')}>
           <P className="text-body leading-[22px] text-ink-800">{d.chiefComplaint || 'Not yet recorded'}</P>

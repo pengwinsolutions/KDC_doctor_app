@@ -1,5 +1,6 @@
 import { Btn, Div, P, Span, SvgBox, SvgG, SvgPath, SvgRect } from '../components/primitives/index'
 import React from 'react'
+import { NavigationContext } from '@react-navigation/native'
 import { useLiveRefresh } from '../hooks/useLiveRefresh'
 import { refreshAppointments } from '../services/live/refresh'
 import {
@@ -24,6 +25,7 @@ import { Button, IconButton, StickyBar } from '../components/ui/Button'
 import { Card, Divider, KeyValue, SectionHeader, Segmented, StatusBadge, FilterChip, MetaChip } from '../components/ui/Display'
 import { Banner, ModalSheet, StateBlock } from '../components/ui/Feedback'
 import { ApptCard, DoctorNav, MODE, PatientAvatar, PatientMeta, STATUS } from '../components/doctor/index'
+import { VisitReportsCard } from '../components/doctor/VisitReports'
 import { rupee } from '../mock-data/mock'
 import { DEFAULT_APPT_ID, INPERSON_DEFAULT_APPT_ID } from '../mock-data/seed'
 import { useNav } from '../navigation/navigation'
@@ -49,7 +51,15 @@ import { addDays, dateOptions, fullDate, keyOfLabel, minutesOf, longDate, monthY
 export function AppointmentListScreen() {
   const nav = useNav()
   const appointments = useAppointments((st) => st.appointments)
-  const [tab, setTab] = React.useState<ApptTab>('today')
+  // Home's "Coming up → All" opens on the Upcoming tab.
+  const [tab, setTab] = React.useState<ApptTab>(nav.from === 'home-upcoming' ? 'upcoming' : 'today')
+  // The tab keeps this screen (and its params) alive: clear the hint once used, so the next "All" opens Upcoming again.
+  const navigation = React.useContext(NavigationContext)
+  React.useEffect(() => {
+    if (nav.from !== 'home-upcoming') return
+    setTab('upcoming')
+    navigation?.setParams({ from: undefined })
+  }, [nav.from, navigation])
   const [filters, setFilters] = React.useState<ApptFilters>(NO_FILTERS)
   const [filterOpen, setFilterOpen] = React.useState(false)
   // Live: polled while this list is open, and pull-to-refresh.
@@ -395,6 +405,9 @@ export function AppointmentDetailScreen() {
             </>
           )}
         </Card>
+
+        {/* Live: reports the patient shared for this visit. */}
+        <VisitReportsCard code={a.id} />
 
         {/* Clinical shortcuts */}
         <Div className=" grid-cols-3 gap-2.5">

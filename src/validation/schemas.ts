@@ -23,6 +23,7 @@ export type LoginForm = z.infer<typeof loginSchema>;
 export const registerSchema = z
   .object({
     name: doctorName(z.string().trim().min(3, 'Enter your full name, e.g. Dr. Ananya Rao').max(80, 'Use at most 80 characters'), 'Enter your full name, e.g. Dr. Ananya Rao'),
+    gender: z.string().min(1, 'Select your gender'),
     mobile: loginSchema.shape.mobile,
     email: z.union([z.literal(''), z.email('Enter a valid email address')]),
     password: z.string().min(8, 'Use at least 8 characters').max(128, 'Use at most 128 characters'),
@@ -39,8 +40,10 @@ export type OtpForm = z.infer<typeof otpSchema>;
 
 export const REG_NO_PATTERN = /^[A-Za-z]{2,6}\/[A-Za-z]{2,6}\/\d{3,8}$|^[A-Za-z0-9/-]{5,20}$/;
 
+export const GENDER_OPTIONS = ['Male', 'Female', 'Other'] as const;
 export const declaredSchema = z.object({
   name: doctorName(required('Enter your full name').min(3, 'Enter your full name'), 'Enter your full name'),
+  gender: required('Select your gender'),
   regNo: required('Enter your registration number').regex(REG_NO_PATTERN, 'Enter the number as printed on your certificate'),
   council: required('Select your medical council'),
   specialization: required('Select at least one specialization'),
@@ -65,6 +68,8 @@ export type ProfileSetupForm = z.infer<typeof profileSetupSchema>;
 export const profileSetupLiveSchema = profileSetupSchema.extend({ name: z.string(), qualification: z.string(), specialization: z.string() });
 
 export const professionalInfoSchema = z.object({
+  /** Optional here (asked at registration); lets doctors who registered before it was asked add it. */
+  gender: z.string().default(''),
   specialization: required('Select your specialization'),
   subSpecialization: z.string(),
   experience: required('Select your experience'),

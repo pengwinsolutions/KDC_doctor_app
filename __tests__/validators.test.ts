@@ -30,8 +30,9 @@ describe('login and OTP', () => {
 });
 
 describe('onboarding', () => {
-  const declared = { name: 'Dr. Test Doc', regNo: 'TSMC/FMR/48219', council: 'Telangana State Medical Council', specialization: 'Cardiology', qualification: 'MBBS', experience: '16 years' };
+  const declared = { name: 'Dr. Test Doc', gender: 'Female', regNo: 'TSMC/FMR/48219', council: 'Telangana State Medical Council', specialization: 'Cardiology', qualification: 'MBBS', experience: '16 years' };
   it('accepts valid declared details', () => expect(ok(declaredSchema, declared)).toBe(true));
+  it('asks for the gender', () => expect(ok(declaredSchema, { ...declared, gender: '' })).toBe(false));
   it('rejects empty council and bad registration', () => {
     expect(ok(declaredSchema, { ...declared, council: '' })).toBe(false);
     expect(ok(declaredSchema, { ...declared, regNo: 'x' })).toBe(false);
@@ -144,12 +145,13 @@ describe('doctor names', () => {
     expect(tidyDoctorName('ananya rao')).toBe('Ananya Rao');
   });
   it('saves the tidied name and refuses a bare title', () => {
-    const base = { mobile: '9849011204', email: '', password: 'Kdc@doctor1', confirm: 'Kdc@doctor1', agree: true };
+    const base = { gender: 'Female', mobile: '9849011204', email: '', password: 'Kdc@doctor1', confirm: 'Kdc@doctor1', agree: true };
+    expect(ok(registerSchema, { ...base, gender: '', name: 'Dr. Ram' })).toBe(false);
     const parsed = registerSchema.safeParse({ ...base, name: 'Dr.ram' });
     expect(parsed.success && parsed.data.name).toBe('Dr. Ram');
     expect(ok(registerSchema, { ...base, name: 'Dr.' })).toBe(false);
     expect(ok(registerSchema, { ...base, name: 'Dr. ' })).toBe(false);
-    const declared = declaredSchema.safeParse({ name: 'dr.ram', regNo: 'TSMC/FMR/48219', council: 'Telangana', specialization: 'Cardiology', qualification: 'MBBS', experience: '7 years' });
+    const declared = declaredSchema.safeParse({ name: 'dr.ram', gender: 'Male', regNo: 'TSMC/FMR/48219', council: 'Telangana', specialization: 'Cardiology', qualification: 'MBBS', experience: '7 years' });
     expect(declared.success && declared.data.name).toBe('Dr. Ram');
   });
   it('shows an account saved as "Dr.ram" without a doubled title', () => {

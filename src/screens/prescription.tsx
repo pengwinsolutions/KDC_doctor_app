@@ -678,7 +678,9 @@ export function PrescriptionSentScreen() {
             Prescription sent
           </P>
           <P className="mt-2 max-w-[290px] text-center text-body-lg leading-[23px] text-ink-500">
-            {patient.name} has it in the KDC+ app and can order the medicines directly.
+            {rx.pharmacy
+              ? `${patient.name} has it in the KDC+ app, and a copy went to ${rx.pharmacy.name} for collection.`
+              : `${patient.name} has it in the KDC+ app and can order the medicines directly.`}
           </P>
         </Div>
 
@@ -699,6 +701,9 @@ export function PrescriptionSentScreen() {
             <KeyValue label="Date" value={rx.date} />
             <KeyValue label="Medicines" value={`${rx.medicines.length} ${rx.medicines.length === 1 ? 'item' : 'items'}`} />
             <KeyValue label="Follow-up" value={rx.followUp.required ? rx.followUp.date : 'Not required'} tone={rx.followUp.required ? 'success' : undefined} />
+            {LIVE && rx.mode === 'clinic' ? (
+              <KeyValue label="Pharmacy" value={rx.pharmacy ? `${rx.pharmacy.name} · ${rx.pharmacy.matchedBy}` : 'No partner pharmacy near the clinic'} tone={rx.pharmacy ? 'success' : undefined} />
+            ) : null}
           </Div>
         </Card>
 

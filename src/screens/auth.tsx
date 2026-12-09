@@ -53,7 +53,7 @@ import { savePhotoLive } from '../services/live/profile'
 import { showToast } from '../store/toast'
 import { openLegal } from '../domain/legal'
 import { ServiceError } from '../services'
-import { declaredSchema, loginSchema, newPasswordSchema, otpSchema, profileSetupSchema, profileSetupLiveSchema, registerSchema, type DeclaredForm } from '../validation/schemas'
+import { declaredSchema, GENDER_OPTIONS, loginSchema, newPasswordSchema, otpSchema, profileSetupSchema, profileSetupLiveSchema, registerSchema, type DeclaredForm } from '../validation/schemas'
 import type { PickedFile, VerificationDocument, VerificationStatus } from '../types'
 
 /* ===================================================== 01 — Splash ======== */
@@ -354,14 +354,14 @@ function MobileProgress({ value }: { value: string }) {
 export function RegisterScreen() {
   const nav = useNav()
   const requestRegistration = useSession((st) => st.requestRegistration)
-  const form = useZodForm(registerSchema, { name: '', mobile: '', email: '', password: '', confirm: '', agree: false })
+  const form = useZodForm(registerSchema, { name: '', gender: '', mobile: '', email: '', password: '', confirm: '', agree: false })
   const { field: mobile, fieldState: mobileState } = useController({ control: form.control, name: 'mobile' })
   const { field: agree, fieldState: agreeState } = useController({ control: form.control, name: 'agree' })
   const [showPassword, setShowPassword] = React.useState(false)
 
   const submit = form.handleSubmit(async (v) => {
     try {
-      await requestRegistration({ name: v.name.trim(), mobile: v.mobile, email: v.email || undefined, password: v.password })
+      await requestRegistration({ name: v.name.trim(), gender: v.gender, mobile: v.mobile, email: v.email || undefined, password: v.password })
       nav.navigate('dr-otp')
     } catch (e) {
       const field = e instanceof ServiceError && e.field && ['name', 'mobile', 'email', 'password'].includes(e.field) ? (e.field as 'name') : 'mobile'
@@ -400,6 +400,7 @@ export function RegisterScreen() {
           </Div>
           <Div className="gap-3.5">
             <FormInput control={form.control} name="name" label="Full name" required hint="With the title, as on your council registration" placeholder="Dr. Ananya Rao" />
+            <FormSelect control={form.control} name="gender" label="Gender" required options={[...GENDER_OPTIONS]} />
             <Div>
               <P className="block text-body-sm font-semibold text-ink-600">
                 Mobile number <Span className="text-critical-600">*</Span>
@@ -974,8 +975,10 @@ export function declaredErrorField(e: unknown): keyof DeclaredForm {
 function useDeclaredForm(onSaved: () => void) {
   const declared = useVerification((st) => st.declared)
   const saveDeclared = useVerification((st) => st.saveDeclared)
+  const gender = useDoctor((st) => st.profile.gender)
   const values = {
     name: declared.name,
+    gender: declared.gender || (gender ? gender.charAt(0).toUpperCase() + gender.slice(1) : ''),
     regNo: declared.regNo,
     council: declared.council,
     specialization: declared.specialization,
@@ -1012,6 +1015,7 @@ function DeclaredDetailsFields({ form }: { form: ReturnType<typeof useDeclaredFo
       />
       <FieldGroup Icon={UserRound} title="Personal">
         <FormInput control={form.control} name="name" label="Full name" required hint="With the title, e.g. Dr. Ananya Rao" />
+        <FormSelect control={form.control} name="gender" label="Gender" required options={[...GENDER_OPTIONS]} />
       </FieldGroup>
       <FieldGroup Icon={Building2} title="Medical council registration">
         <FormInput control={form.control} name="regNo" label="Registration number" required hint="e.g. TSMC/FMR/48219" autoCapitalize="characters" />

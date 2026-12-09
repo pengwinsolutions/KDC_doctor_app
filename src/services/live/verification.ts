@@ -1,7 +1,7 @@
 import type { VerificationService } from '../verification';
 import { ServiceError } from '../errors';
 import { api, request, upload } from './http';
-import { formatSize, loadVerification } from './sync-account';
+import { formatSize, loadProfile, loadVerification } from './sync-account';
 
 /**
  * Documents are uploaded (POST /files, purpose doctor_document) and attached by type;
@@ -38,7 +38,9 @@ export const liveVerificationService: VerificationService = {
       qualification: details.qualification.trim(),
       experienceYears: details.experience,
     });
-    await loadVerification();
+    // Gender lives on the doctor's profile (the admin and patients see it there).
+    if (details.gender) await api.patch('doctor/me', { gender: details.gender.toLowerCase() });
+    await Promise.all([loadVerification(), loadProfile().catch(() => undefined)]);
   },
   /** Sends the application for review (or back, after a documents request). The server lists anything missing. */
   async resubmit() {

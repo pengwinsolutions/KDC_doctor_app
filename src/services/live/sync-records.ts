@@ -74,6 +74,7 @@ interface ApiReportDetail extends ApiReport {
 }
 
 export interface ApiPrescription {
+  pharmacy?: { name: string; address: string | null; matchedBy: string; status: 'new' | 'viewed' | 'dispensed' | 'withdrawn' } | null;
   code: string;
   status: 'draft' | 'issued' | 'cancelled';
   active: boolean;
@@ -181,6 +182,8 @@ export function toPrescription(p: ApiPrescription): Prescription {
     investigations: p.investigations,
     followUp: { required: p.followUp.required, date: p.followUp.date ? longDate(p.followUp.date) : '', mode: p.followUp.mode ?? 'video', note: p.followUp.note ?? '', scheduled: p.followUp.required },
     status: p.status === 'draft' ? 'draft' : 'sent',
+    ...(p.mode ? { mode: p.mode } : {}),
+    ...(p.pharmacy ? { pharmacy: { name: p.pharmacy.name, address: p.pharmacy.address, matchedBy: p.pharmacy.matchedBy, status: p.pharmacy.status } } : {}),
   };
 }
 

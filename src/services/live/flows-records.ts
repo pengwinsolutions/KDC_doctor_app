@@ -28,6 +28,7 @@ import { LIVE } from '../config';
 import { api } from './http';
 import { consultationOf, draftBody, NO_CONSULTATION } from './prescriptions';
 import { syncAll } from './sync';
+import { creditAfterClose } from './sync-account';
 import { loadPatient, loadPrescription, loadPrescriptions, toPrescription, type ApiPrescription } from './sync-records';
 
 const FOUR_WEEKS_OUT = () => longDate(addDays(TODAY_KEY, 28));
@@ -206,6 +207,7 @@ export async function sendPrescription(key: string): Promise<SendResult> {
   useConsultation.getState().endCall();
   // Issuing completed the consultation on the server: bring the schedule, record and earnings up to date.
   void Promise.all([loadPatient(rx.patientId), loadPrescriptions(), syncAll()]).catch(() => undefined);
+  void creditAfterClose(rx.apptId);
   return { ok: true, rx: sent };
 }
 

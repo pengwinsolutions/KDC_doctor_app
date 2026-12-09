@@ -17,6 +17,7 @@ describe('where a notification opens', () => {
     ['lab_report', 'doctor.report_uploaded', { action: 'Review', screen: 'dr-report-detail', reportId: 'KDC-AP-1' }],
     ['payout', 'doctor.payout_paid', { screen: 'dr-payout' }],
     ['payout', 'doctor.payout_failed', { screen: 'dr-payout' }],
+    ['payout', 'doctor.earning_reversed', { screen: 'dr-payout' }],
     ['bank_account', 'doctor.bank_reviewed', { screen: 'dr-bank' }],
     ['verification', 'doctor.verification_decided', { screen: 'dr-verification' }],
     ['verification', 'doctor.documents_requested', { screen: 'dr-verification' }],

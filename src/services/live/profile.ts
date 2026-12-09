@@ -13,6 +13,7 @@ function body(p: Partial<DoctorProfile>) {
   const out: Record<string, unknown> = {};
   const text = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null);
   if (p.title !== undefined) out.title = text(p.title);
+  if (p.gender) out.gender = p.gender.toLowerCase();
   if (p.subSpecialization !== undefined) out.subSpecialty = p.subSpecialization === 'None' ? null : text(p.subSpecialization);
   if (p.experience !== undefined) out.experienceYears = p.experience;
   if (p.languages !== undefined) out.languages = p.languages;

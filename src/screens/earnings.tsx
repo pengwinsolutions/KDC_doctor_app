@@ -23,6 +23,7 @@ import { earningDates, filterEarnings, useEarnings, type EarningFilter } from '.
 import { showToast } from '../store/toast'
 import { services } from '../services'
 import { LIVE } from '../services/config'
+import { loadEarnings } from '../services/live/sync-account'
 import { monthLabel, statementPdfPath } from '../services/live/earnings'
 import { openFile } from '../store/fileViewer'
 
@@ -52,6 +53,10 @@ export function EarningsScreen() {
   const bank = useBank((st) => st.bank)
   const [period, setPeriod] = React.useState('w')
   const modeTotal = earnings.byMode.video + earnings.byMode.audio + earnings.byMode.clinic
+  // Live: fresh figures each time Earnings opens (a case closed since the last load is already credited).
+  React.useEffect(() => {
+    if (LIVE) void loadEarnings().catch(() => undefined)
+  }, [])
 
   return (
     <Screen background="bg-canvas" padTop={false} padBottom={false} statusBackdrop="bg-ink-900">
@@ -123,7 +128,8 @@ export function EarningsScreen() {
               {(['video', 'audio', 'clinic'] as const).filter((m) => m !== 'audio' || earnings.byMode.audio > 0).map((m) => {
                 const { Icon, full } = MODE[m]
                 const v = earnings.byMode[m]
-                const pct = Math.round((v / modeTotal) * 100)
+                // No earnings yet: 0%, not NaN.
+                const pct = modeTotal > 0 ? Math.round((v / modeTotal) * 100) : 0
                 return (
                   <Div key={m}>
                     <Div className="flex-row items-center gap-2.5">
@@ -169,6 +175,9 @@ export function EarningsScreen() {
               className="!px-0 pb-2.5"
             />
             <Card elevation="tile" padded={false} className="overflow-hidden">
+              {earningRows.length === 0 ? (
+                <P className="px-4 py-4 text-body-sm text-ink-500">No earnings yet. A consultation is added here when you close it.</P>
+              ) : null}
               {earningRows.slice(0, 4).map((r, i, arr) => (
                 <EarningRow key={r.id} row={r} last={i === arr.length - 1} />
               ))}
@@ -192,13 +201,17 @@ export function EarningsScreen() {
 export function EarningsHistoryScreen() {
   const earnings = useEarnings((st) => st.summary)
   const earningRows = useEarnings((st) => st.rows)
+  const cycle = useEarnings((st) => st.payout.nextPayout.cycle)
+  const clearanceHours = useEarnings((st) => st.clearanceHours)
   const [filter, setFilter] = React.useState<EarningFilter>('This month')
   const visible = filterEarnings(earningRows, filter)
   const byDate = earningDates(visible)
   const isMonth = filter === 'This month'
   const totals = [
-    { l: 'Consultations', v: isMonth ? String(earnings.consultsThisMonth) : String(visible.filter((r) => r.status !== 'no-show').length) },
-    { l: 'Gross', v: rupee(isMonth ? earnings.month : visible.reduce((sum, r) => sum + r.amount, 0)) },
+    // Consultations only: not no-shows, late-cancellation fees or refunds.
+    { l: 'Consultations', v: isMonth ? String(earnings.consultsThisMonth) : String(visible.filter((r) => r.status !== 'no-show' && (r.kind === undefined || r.kind === 'consultation')).length) },
+    // After the platform fee, before TDS (as every amount here).
+    { l: 'Earned', v: rupee(isMonth ? earnings.month : visible.reduce((sum, r) => sum + r.amount, 0)) },
     { l: 'Settled', v: rupee(isMonth ? earnings.settledThisMonth : visible.filter((r) => r.status === 'settled').reduce((sum, r) => sum + r.amount, 0)) },
   ]
 
@@ -246,7 +259,7 @@ export function EarningsHistoryScreen() {
             <StateBlock
               icon={<IndianRupee className="h-[30px] w-[30px]" strokeWidth={1.8} />}
               title="No earnings here"
-              body="Completed consultations appear here within 48 hours and settle every Wednesday."
+              body={`Closed consultations appear here straight away and are paid out ${clearanceHours} hours later, with the next payout${cycle ? ` (${cycle})` : ''}.`}
             />
           </Div>
         )}
@@ -274,12 +287,20 @@ export function EarningsHistoryScreen() {
 
 /* ================================================== 33 — Payout details == */
 
+const PAYOUT_LABEL = { scheduled: 'Scheduled', on_hold: 'On hold', processing: 'Sent', paid: 'Paid', failed: 'Failed' } as const
+const PAYOUT_TONE = { scheduled: 'neutral', on_hold: 'caution', processing: 'caution', paid: 'success', failed: 'critical' } as const
+
 export function PayoutScreen() {
   const nav = useNav()
   const payout = useEarnings((st) => st.payout)
   const commissionPct = useEarnings((st) => st.commissionPct)
   const clearanceHours = useEarnings((st) => st.clearanceHours)
+  const history = useEarnings((st) => st.history)
   const bank = useBank((st) => st.bank)
+  // Live: the balance as it is now (opened from an "added to your earnings" notice, too).
+  React.useEffect(() => {
+    if (LIVE) void loadEarnings().catch(() => undefined)
+  }, [])
   // Live: whether an account exists, and why its verification failed (as BankNudge).
   const hasAccount = useBank((st) => st.hasAccount)
   const bankFailure = useBank((st) => st.failure)
@@ -310,6 +331,10 @@ export function PayoutScreen() {
                 Credits automatically on {payout.nextPayout.date}
               </Span>
             </Div>
+            {/* Live: a payout already sent from the bank and not yet confirmed paid. */}
+            {payout.inTransit ? (
+              <P className="mt-2 text-caption text-white/75">{rupee(payout.inTransit)} is on its way to your bank.</P>
+            ) : null}
           </Div>
           <Div className=" grid-cols-2 divide-x divide-ink-100">
             <Btn
@@ -369,6 +394,40 @@ export function PayoutScreen() {
           <KeyValue label="Platform fee" value={`${commissionPct}% of consultation fee`} />
           <KeyValue label="TDS" value="Deducted as per Section 194J" />
         </Card>
+
+        {LIVE ? (
+          <Card elevation="tile" padded={false} className="overflow-hidden">
+            <P className="px-4 pb-2 pt-4 text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Payout history</P>
+            {history.length === 0 ? (
+              <P className="px-4 pb-4 text-body-sm text-ink-500">No payouts yet. Cleared earnings are paid out each cycle.</P>
+            ) : (
+              history.map((h, i) => (
+                <Div key={h.code} className={`px-4 py-3 ${i === history.length - 1 ? '' : 'border-b-[0.5px] border-ink-900/10'}`}>
+                  <Div className="flex-row items-center justify-between gap-3">
+                    <P className="min-w-0 flex-1 truncate text-body-lg font-semibold text-ink-900">{rupee(h.net)}</P>
+                    <StatusBadge tone={PAYOUT_TONE[h.status]} dot>
+                      {PAYOUT_LABEL[h.status]}
+                    </StatusBadge>
+                  </Div>
+                  <P className="mt-0.5 truncate text-caption tabular-nums text-ink-400">
+                    {h.cycle} · {h.consults} consult{h.consults === 1 ? '' : 's'} · TDS {rupee(h.tds)}
+                  </P>
+                  <P className="truncate text-caption tabular-nums text-ink-400">
+                    {h.status === 'paid'
+                      ? `Paid ${h.paidAt}${h.bank ? ` to ${h.bank}` : ''}${h.utr ? ` · UTR ${h.utr}` : ''}`
+                      : h.status === 'failed'
+                        ? h.failureReason ?? 'The bank returned it'
+                        : h.status === 'on_hold'
+                          ? 'Waiting for a verified bank account or a check by KDC+'
+                          : h.status === 'processing'
+                            ? `Sent${h.bank ? ` to ${h.bank}` : ''}`
+                            : 'Being prepared'}
+                  </P>
+                </Div>
+              ))
+            )}
+          </Card>
+        ) : null}
 
         <Banner
           tone="brand"

@@ -14,11 +14,12 @@ import {
   Clock,
   ChevronRight,
 } from '../components/primitives/icons'
-import { Screen, DEVICE, isTablet } from '../components/ui/Screen'
+import { Screen, DEVICE } from '../components/ui/Screen'
 import { Logo } from '../components/ui/Logo'
 import { Card, SectionHeader } from '../components/ui/Display'
 import { Banner } from '../components/ui/Feedback'
 import {
+  ApptCard,
   DoctorAvatar,
   DoctorNav,
   DutyPill,
@@ -43,8 +44,8 @@ import { acceptRequest, explainDutyLocked, openPrescriptionForPatient, roomFor, 
 import { useDutyLocked } from '../store/verification'
 import { useNotifications } from '../store/notifications'
 import { countAwaiting, useRecords } from '../store/records'
-import { nextUpcoming, summarize, todaysAppointments } from '../store/selectors'
-import { greeting, minutesOf, todayHeader } from '../utils/date'
+import { appointmentsForTab, nextUpcoming, summarize, todaysAppointments } from '../store/selectors'
+import { addDays, greeting, longDate, minutesOf, TODAY_KEY, todayHeader } from '../utils/date'
 import type { Appointment, PendingAction } from '../types'
 
 const QUICK = [
@@ -84,7 +85,9 @@ export function DoctorHomeScreen() {
   const next = nextUpcoming(appointments)
   const nextPatient = next ? patientById(next.patientId) : undefined
   const recent = patients.slice(0, 6)
-  const tablet = isTablet()
+  // Booked days after today, soonest first: the doctor sees what's coming even on a clear day.
+  const comingUp = appointmentsForTab(appointments, 'upcoming').slice(0, 5)
+  const comingUpTotal = appointmentsForTab(appointments, 'upcoming').length
   const breakFrom = useAvailability((s) => s.breakFrom)
   const scheduleRows = LIVE
     ? liveScheduleRows(today, breakFrom)
@@ -389,6 +392,33 @@ export function DoctorHomeScreen() {
           </Div>
         </Div>
 
+        {/* --------------------------------------------------- Coming up --- */}
+        {/* The next booked days, one appointment per row (a vertical list on phone and tablet alike). */}
+        {comingUp.length > 0 && (
+          <Div className="pt-6">
+            <SectionHeader
+              title="Coming up"
+              subtitle={`${comingUpTotal} ${comingUpTotal === 1 ? 'appointment' : 'appointments'} after today`}
+              action="All"
+              onAction={() => nav.navigate('dr-appointments', { from: 'home-upcoming' })}
+              className="pb-3"
+            />
+            <Div className="gap-3 px-5">
+              {comingUp.map((a, i) => (
+                <React.Fragment key={a.id}>
+                  {/* The day above its first appointment: "Tomorrow · Tue, 8 Dec 2026". */}
+                  {i === 0 || comingUp[i - 1].dateKey !== a.dateKey ? (
+                    <P className={`text-caption font-bold uppercase tracking-[.06em] text-ink-500 ${i ? 'pt-1' : ''}`}>
+                      {a.dateKey === addDays(TODAY_KEY, 1) ? `Tomorrow · ${longDate(a.dateKey)}` : longDate(a.dateKey)}
+                    </P>
+                  ) : null}
+                  <ApptCard appt={a} onClick={() => openAppointment(a.id)} />
+                </React.Fragment>
+              ))}
+            </Div>
+          </Div>
+        )}
+
         {/* --------------------------------------------- Pending actions --- */}
         {actions.length > 0 && (
           <Div className="pt-6">
@@ -414,10 +444,10 @@ export function DoctorHomeScreen() {
               onAction={() => nav.navigate('dr-patients', { tab: 'patients' })}
               className="pb-3"
             />
-            {/* A vertical list: two columns on a tablet, one on a phone. */}
-            <Div className={`px-5 ${tablet ? 'flex-row flex-wrap gap-3' : 'gap-3'}`}>
+            {/* A vertical list, one full-width card per row on phone and tablet. */}
+            <Div className="gap-3 px-5">
               {recent.map((p) => (
-                <Div key={p.id} style={tablet ? { width: '48.9%' } : undefined}>
+                <Div key={p.id}>
                   <RecentPatientCard
                     patient={p}
                     onOpen={() => {
