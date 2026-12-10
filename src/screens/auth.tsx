@@ -35,7 +35,7 @@ import { ScreenHeader } from '../components/ui/Nav'
 import { Banner, ModalSheet } from '../components/ui/Feedback'
 import { DOCTOR_SCENE } from '../mock-data/media'
 import { experienceHistory, rupee } from '../mock-data/mock'
-import { COUNCILS, EXPERIENCE_OPTIONS, LANGUAGES, SPECIALIZATIONS, SUB_SPECIALIZATIONS, experienceLabel } from '../mock-data/options'
+import { COUNCILS, EXPERIENCE_OPTIONS, LANGUAGES, SPECIALIZATIONS, subSpecializationsFor, experienceLabel } from '../mock-data/options'
 import { DoctorAvatar, VerifiedDoctorBadge, MODE } from '../components/doctor/index'
 import { missingItemRow, takePendingRegistrationStep } from '../components/doctor/RegistrationChecklist'
 import { isDevLaunch, useNav } from '../navigation/navigation'
@@ -1006,6 +1006,7 @@ function useDeclaredForm(onSaved: () => void) {
 
 /** Step 1: personal details, council registration and practice, filled in on the page. */
 function DeclaredDetailsFields({ form }: { form: ReturnType<typeof useDeclaredForm>['form'] }) {
+  const councils = useCouncilOptions()
   return (
     <>
       <SectionIntro
@@ -1019,7 +1020,7 @@ function DeclaredDetailsFields({ form }: { form: ReturnType<typeof useDeclaredFo
       </FieldGroup>
       <FieldGroup Icon={Building2} title="Medical council registration">
         <FormInput control={form.control} name="regNo" label="Registration number" required hint="e.g. TSMC/FMR/48219" autoCapitalize="characters" />
-        <FormSelect control={form.control} name="council" label="Medical council" required options={COUNCILS} />
+        <FormSelect control={form.control} name="council" label="Medical council" required options={councils} />
       </FieldGroup>
       <FieldGroup Icon={Award} title="Practice">
         <SpecializationPicker control={form.control} />
@@ -1028,6 +1029,17 @@ function DeclaredDetailsFields({ form }: { form: ReturnType<typeof useDeclaredFo
       </FieldGroup>
     </>
   )
+}
+
+/** The medical councils KDC+ accepts: the server's active list when live (admins add and retire them), the bundled one in demo. */
+function useCouncilOptions(): string[] {
+  const q = useQuery({
+    queryKey: ['public-councils'],
+    queryFn: () => request<{ name: string }[]>('GET', 'public/councils', undefined, { auth: false }),
+    enabled: LIVE,
+    staleTime: 60 * 60_000,
+  })
+  return LIVE && q.data?.length ? q.data.map((c) => c.name) : [...COUNCILS]
 }
 
 /** The specializations KDC+ offers: the server's list when live (so choices always match), the bundled one in demo. */
@@ -1461,7 +1473,7 @@ export function ProfileSetupScreen() {
             </>
           )}
 
-          <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={SUB_SPECIALIZATIONS} />
+          <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={subSpecializationsFor(form.watch('specialization'), profile.subSpecialization)} />
 
           <Field label="Languages spoken" hint="Patients filter by language." error={languagesState.error?.message}>
             <Div className="flex-row flex-wrap gap-2">

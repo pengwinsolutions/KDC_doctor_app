@@ -51,6 +51,31 @@ export const useLiveCall = () => useContext(LiveCallContext);
 const reportConnection = (code: string, event: 'dropped' | 'reconnected') =>
   api.post(`doctor/consultations/${encodeURIComponent(code)}/connection`, { event }).catch(() => undefined);
 
+/** How often a call-quality sample is sent while the patient is on the call. */
+export const QUALITY_SAMPLE_MS = 45_000;
+
+type StreamStats = { rtt?: number; totalPackets?: number; packetsLost?: number };
+export type PacketCount = { lost: number; total: number };
+
+/**
+ * One call-quality sample from the SDK's stats for the patient's incoming streams: packet loss
+ * since the previous sample (the counters are cumulative) and the round-trip time. Null when
+ * there's nothing to measure yet.
+ */
+export function qualitySample(prev: PacketCount | null, stats: StreamStats[]): { sample: { packetLossPct: number; latencyMs: number } | null; count: PacketCount } {
+  const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0);
+  const count = stats.reduce((c, x) => ({ lost: c.lost + num(x.packetsLost), total: c.total + num(x.totalPackets) }), { lost: 0, total: 0 });
+  // A counter that went down (a stream restarted) starts a fresh window.
+  const base = prev && count.total >= prev.total && count.lost >= prev.lost ? prev : { lost: 0, total: 0 };
+  const lost = count.lost - base.lost;
+  const total = count.total - base.total;
+  const rtts = stats.map((x) => num(x.rtt)).filter((r) => r > 0);
+  if (total <= 0 && !rtts.length) return { sample: null, count };
+  const packetLossPct = total > 0 ? Math.min(100, Math.round((lost / (total + lost)) * 10000) / 100) : 0;
+  const latencyMs = rtts.length ? Math.min(10000, Math.round(Math.max(...rtts))) : 0;
+  return { sample: { packetLossPct, latencyMs }, count };
+}
+
 export function CallRoom({ media, mode, code, name, children }: { media: MediaCredentials; mode: CallMode; code: string; name: string; children: React.ReactNode }) {
   // The server says whether this call sends video; the screen's own mode is the fallback.
   const callMode: CallMode = media.mode ?? mode;
@@ -185,6 +210,27 @@ function Bridge({ mode, code, children }: { mode: CallMode; code: string; childr
   const videoAllowed = mode === 'video';
   const own = useParticipant(localId);
   const patient = useParticipant(patientId);
+
+  // Call quality for the admin's history and figures: sampled from the patient's incoming streams.
+  const patientRef = React.useRef(patient);
+  patientRef.current = patient;
+  React.useEffect(() => {
+    if (link !== 'connected' || !patientId) return;
+    let prev: PacketCount | null = null;
+    const tick = async () => {
+      const p = patientRef.current as unknown as { getAudioStats?: () => Promise<StreamStats[]>; getVideoStats?: () => Promise<StreamStats[]> };
+      if (typeof p.getAudioStats !== 'function') return;
+      const [audio, video] = await Promise.all([
+        p.getAudioStats().catch(() => []),
+        typeof p.getVideoStats === 'function' ? p.getVideoStats().catch(() => []) : Promise.resolve([]),
+      ]);
+      const { sample, count } = qualitySample(prev, [...(audio ?? []), ...(video ?? [])]);
+      prev = count;
+      if (sample) await api.post(`doctor/consultations/${encodeURIComponent(code)}/quality`, sample).catch(() => undefined);
+    };
+    const timer = setInterval(() => void tick().catch(() => undefined), QUALITY_SAMPLE_MS);
+    return () => clearInterval(timer);
+  }, [link, patientId, code]);
 
   const value: LiveCallControls = {
     link,

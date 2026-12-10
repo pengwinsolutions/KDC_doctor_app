@@ -11,7 +11,7 @@ import { useAppointments } from '../../store/appointments';
 import { useConsultation } from '../../store/consultation';
 import { useSelection } from '../../store/selection';
 import { showToast } from '../../store/toast';
-import { minutesOf, TODAY_KEY } from '../../utils/date';
+import { clinicMinutesOfDay, minutesOf, TODAY_KEY } from '../../utils/date';
 import { ServiceError } from '../errors';
 import { addBlockLive } from './availability';
 import { api } from './http';
@@ -185,17 +185,21 @@ export async function rescheduleAppointment(apptId: string, target: { key: strin
 
 /** How far behind the first of today's patients who should have been seen by now is. */
 export function minutesBehind(now = new Date()): number {
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowMin = clinicMinutesOfDay(now);
   const overdue = useAppointments.getState().appointments.filter((a) => a.dateKey === TODAY_KEY && a.status === 'upcoming' && minutesOf(a.time) < nowMin);
   if (!overdue.length) return 15;
   return Math.min(120, Math.max(5, Math.round((nowMin - Math.min(...overdue.map((a) => minutesOf(a.time)))) / 5) * 5));
 }
 
-/** Tells today's waiting patients the doctor is running late (the server notifies them). */
-export async function notifyRunningLate() {
-  await api.put('doctor/running-late', { minutes: minutesBehind() });
+/**
+ * Tells today's waiting patients the doctor is running late (the server notifies them).
+ * Resolves with how many patients the server actually told.
+ */
+export async function notifyRunningLate(): Promise<number> {
+  const r = await api.put<{ appointments?: unknown[] } | undefined>('doctor/running-late', { minutes: minutesBehind() });
   useAppointments.getState().dismissAction('pa0');
   await refresh();
+  return Array.isArray(r?.appointments) ? r.appointments.length : 0;
 }
 
 /**

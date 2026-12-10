@@ -44,7 +44,7 @@ import type { Appointment } from '../types'
 import { OFFERED_MODES } from '../types'
 import { LIVE } from '../services/config'
 import { usePrescriptions } from '../store/prescriptions'
-import { addDays, dateOptions, fullDate, keyOfLabel, minutesOf, longDate, monthYear, parseKey, TIME_OPTIONS, TODAY_KEY, toKey } from '../utils/date'
+import { addDays, clinicMinutesOfDay, dateOptions, fullDate, keyOfLabel, minutesOf, longDate, monthYear, parseKey, TIME_OPTIONS, TODAY_KEY, toKey } from '../utils/date'
 
 /* ============================================ 09 — Appointment list ======= */
 
@@ -70,7 +70,7 @@ export function AppointmentListScreen() {
   const notesPending = list.filter((a) => a.awaitingNotes)
   const booked = list.filter((a) => a.status === 'upcoming')
   // Live: today's appointments whose start has passed are due now, not "later today".
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes()
+  const nowMin = clinicMinutesOfDay()
   // Booked on an earlier day and never closed: the doctor still has to close them (no-show or cancel).
   const earlier = LIVE ? booked.filter((a) => a.dateKey < TODAY_KEY) : []
   const due = LIVE ? booked.filter((a) => a.dateKey === TODAY_KEY && minutesOf(a.time) <= nowMin) : []

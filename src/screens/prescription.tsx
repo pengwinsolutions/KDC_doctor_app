@@ -13,6 +13,7 @@ import {
   Stethoscope,
   AlertTriangle,
   Sparkles,
+  FileX2,
 } from '../components/primitives/icons'
 import { Screen } from '../components/ui/Screen'
 import { ScreenHeader } from '../components/ui/Nav'
@@ -36,7 +37,7 @@ import { useAppointments } from '../store/appointments'
 import { useConsultation } from '../store/consultation'
 import { useCurrentRxKey } from '../store/context'
 import { useDoctor } from '../store/doctor'
-import { ensureRxDraft, roomFor, scheduleFollowUp, selectAppointment, sendPrescription } from '../store/flows'
+import { ensureRxDraft, roomFor, scheduleFollowUp, selectAppointment, sendPrescription, withdrawPrescription } from '../store/flows'
 import { usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -412,9 +413,11 @@ export function ReviewPrescriptionScreen() {
   const appointment = useAppointments((st) => st.appointments.find((a) => a.id === rx?.apptId))
   const [sending, setSending] = React.useState(false)
   const [blocked, setBlocked] = React.useState<string | null>(null)
+  const [withdrawing, setWithdrawing] = React.useState(false)
 
   if (!rx) return <Screen background="bg-canvas" padBottom={false}><Div /></Screen>
   const readOnly = rx.status === 'sent'
+  const cancelled = rx.cancelled
 
   const send = async () => {
     setSending(true)
@@ -430,7 +433,7 @@ export function ReviewPrescriptionScreen() {
       showToast('Add at least one medicine', 'critical')
     }
   }
-  const share = () => Share.share({ message: `Prescription ${rx.id} for ${patient.name}` })
+  const share = () => void Share.share({ message: `Prescription ${rx.id} for ${patient.name}` }).catch(() => undefined)
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
@@ -438,13 +441,26 @@ export function ReviewPrescriptionScreen() {
         title="Review prescription"
         subtitle={rx.id}
         right={
-          <IconButton size={36} label="Share" onClick={share}>
-            <Share2 className="h-[16px] w-[16px] text-ink-700" strokeWidth={2.2} />
-          </IconButton>
+          // Only an issued prescription has a code worth sharing (a draft's id is a local placeholder).
+          rx.status === 'sent' && !cancelled ? (
+            <IconButton size={36} label="Share" onClick={share}>
+              <Share2 className="h-[16px] w-[16px] text-ink-700" strokeWidth={2.2} />
+            </IconButton>
+          ) : undefined
         }
       />
 
       <Div className="flex-1 px-4 pb-[140px] pt-4">
+        {cancelled && (
+          <Div className="mb-3">
+            <Banner
+              tone="critical"
+              icon={<FileX2 className="h-[16px] w-[16px] text-critical-700" strokeWidth={2.2} />}
+              title="Withdrawn: this prescription no longer stands"
+              body={cancelled.reason ? `Reason: ${cancelled.reason}` : undefined}
+            />
+          </Div>
+        )}
         {/* The document exactly as the patient will receive it */}
         <Div className="overflow-hidden rounded-card bg-white shadow-card">
           <Div className="px-5 pb-4 pt-5">
@@ -624,7 +640,56 @@ export function ReviewPrescriptionScreen() {
           </Div>
         </StickyBar>
       )}
+      {readOnly && !cancelled && (
+        <StickyBar>
+          <Button variant="tertiary" onClick={() => setWithdrawing(true)} icon={<FileX2 className="h-[16px] w-[16px]" strokeWidth={2.2} />}>
+            Withdraw prescription
+          </Button>
+        </StickyBar>
+      )}
+      <WithdrawSheet visible={withdrawing} rxId={rx.id} onClose={() => setWithdrawing(false)} />
     </Screen>
+  )
+}
+
+/** Withdrawing an issued prescription: a reason is required (the patient and the pharmacy see it). */
+function WithdrawSheet({ visible, rxId, onClose }: { visible: boolean; rxId: string; onClose: () => void }) {
+  const [reason, setReason] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const valid = reason.trim().length >= 3
+  const confirm = async () => {
+    if (!valid || busy) return
+    setBusy(true)
+    const ok = await withdrawPrescription(rxId, reason.trim().slice(0, 255))
+    setBusy(false)
+    if (ok) {
+      setReason('')
+      onClose()
+      showToast('Prescription withdrawn. The patient has been told.', 'info')
+    }
+  }
+  return (
+    <ModalSheet
+      visible={visible}
+      title="Withdraw prescription?"
+      subtitle={rxId}
+      onClose={onClose}
+      footer={
+        <Div className="gap-2.5">
+          <Button variant="danger" loading={busy} disabled={!valid} onClick={confirm}>
+            Withdraw
+          </Button>
+          <Button variant="tertiary" onClick={onClose}>
+            Keep it
+          </Button>
+        </Div>
+      }
+    >
+      <P className="pb-2 text-body leading-[22px] text-ink-600">
+        The patient is told it no longer stands, and a pharmacy it was sent to is told not to dispense it. This can’t be undone; you can then write a corrected prescription for the same consultation.
+      </P>
+      <TextArea value={reason} onChangeText={setReason} maxLength={255} placeholder="Reason (e.g. wrong dose)" className="min-h-[80px]" />
+    </ModalSheet>
   )
 }
 

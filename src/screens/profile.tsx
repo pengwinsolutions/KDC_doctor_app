@@ -42,7 +42,7 @@ import { FormInput, FormSelect, FormTextArea, useZodForm } from '../components/u
 import { Logo } from '../components/ui/Logo'
 import { DoctorAvatar, DoctorNav, DoctorNotificationCard, MODE, VerifiedDoctorBadge } from '../components/doctor/index'
 import { rupee, supportTopics } from '../mock-data/mock'
-import { ACCOUNT_TYPES, EXPERIENCE_OPTIONS, SPECIALIZATIONS, SUB_SPECIALIZATIONS, experienceLabel } from '../mock-data/options'
+import { ACCOUNT_TYPES, EXPERIENCE_OPTIONS, SPECIALIZATIONS, subSpecializationsFor, experienceLabel } from '../mock-data/options'
 import { useNav } from '../navigation/navigation'
 import { Linking } from 'react-native'
 import { useController } from 'react-hook-form'
@@ -350,7 +350,7 @@ export function ProfessionalInfoScreen() {
             ) : (
               <FormSelect control={form.control} name="specialization" label="Primary specialization" options={SPECIALIZATIONS} />
             )}
-            <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={SUB_SPECIALIZATIONS} />
+            <FormSelect control={form.control} name="subSpecialization" label="Sub-specialization" options={subSpecializationsFor(form.watch('specialization'), doctor.subSpecialization)} />
             <FormSelect control={form.control} name="gender" label="Gender" options={[...GENDER_OPTIONS]} />
             <FormSelect control={form.control} name="experience" label="Years of experience" options={EXPERIENCE_OPTIONS} />
           </Div>

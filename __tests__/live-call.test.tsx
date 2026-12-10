@@ -193,3 +193,16 @@ describe('clinic visits and completion on the server', () => {
     expect(useAppointments.getState().appointments[0].status).toBe('completed');
   });
 });
+
+describe('call-quality samples', () => {
+  const { qualitySample } = require('../src/call/CallRoom') as typeof import('../src/call/CallRoom');
+  it('reports loss since the last sample and the worst round trip', () => {
+    const first = qualitySample(null, [{ totalPackets: 990, packetsLost: 10, rtt: 80 }, { totalPackets: 0, packetsLost: 0, rtt: 120 }]);
+    expect(first.sample).toEqual({ packetLossPct: 1, latencyMs: 120 });
+    const next = qualitySample(first.count, [{ totalPackets: 1990, packetsLost: 10, rtt: 60 }]);
+    expect(next.sample).toEqual({ packetLossPct: 0, latencyMs: 60 });
+  });
+  it('sends nothing before there is anything to measure', () => {
+    expect(qualitySample(null, []).sample).toBeNull();
+  });
+});

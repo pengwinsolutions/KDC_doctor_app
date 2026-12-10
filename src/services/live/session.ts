@@ -8,7 +8,7 @@ import React from 'react';
 import { LIVE } from '../config';
 import { useForeground, useScreenFocus } from '../../hooks/useLiveRefresh';
 import { clockOf } from '../../utils/date';
-import { api } from './http';
+import { api, request } from './http';
 
 export interface LiveSession {
   state: 'waiting' | 'live' | 'dropped' | 'ended';
@@ -25,6 +25,38 @@ export interface LiveSession {
   cancellation?: { by: string | null; reason: string | null; at: string | null; lateFee: number | string | null; refundAmount: number | string | null } | null;
   elapsedSeconds: number | null;
   scheduledAt: string;
+}
+
+/** The server's default for Settings → healthcare.waitingRoomOpensMinutes. */
+export const DEFAULT_ROOM_OPENS_MINUTES = 10;
+let roomOpens: Promise<number> | null = null;
+
+/** How many minutes before the start the waiting room opens (Settings → waitingRoomOpensMinutes, 0–60), read once per launch. */
+export function loadRoomOpensMinutes(): Promise<number> {
+  roomOpens ??= request<{ rules?: { waitingRoomOpensMinutes?: number } }>('GET', 'config/public?app=doctor', undefined, { auth: false }).then(
+    (c) => {
+      const m = c?.rules?.waitingRoomOpensMinutes;
+      return typeof m === 'number' && Number.isFinite(m) && m >= 0 ? m : DEFAULT_ROOM_OPENS_MINUTES;
+    },
+    () => {
+      roomOpens = null; // try again next time
+      return DEFAULT_ROOM_OPENS_MINUTES;
+    },
+  );
+  return roomOpens;
+}
+
+export function useRoomOpensMinutes(): number {
+  const [minutes, setMinutes] = React.useState(DEFAULT_ROOM_OPENS_MINUTES);
+  React.useEffect(() => {
+    if (!LIVE) return;
+    let alive = true;
+    void loadRoomOpensMinutes().then((m) => alive && setMinutes(m));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return minutes;
 }
 
 const OVER = ['completed', 'cancelled', 'no_show'];

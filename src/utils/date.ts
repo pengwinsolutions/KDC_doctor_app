@@ -35,6 +35,39 @@ export function refreshTodayKey(now = new Date()) {
   }
 }
 
+/**
+ * The clinic's clock. Appointment times from the server are clinic (IST, UTC+5:30, no daylight
+ * saving) wall-clock times, so "how late" and "opens at" are worked out on that clock, not the
+ * phone's, which may be set to another zone. Demo: the phone's clock, as before.
+ */
+const CLINIC_OFFSET_MS = 330 * 60_000;
+const clinicWall = (d: Date) => new Date(d.getTime() + CLINIC_OFFSET_MS);
+
+/** Seconds since the clinic's midnight. */
+export function clinicSecondsOfDay(now = new Date()): number {
+  if (!LIVE) return now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const c = clinicWall(now);
+  return c.getUTCHours() * 3600 + c.getUTCMinutes() * 60 + c.getUTCSeconds();
+}
+
+/** Minutes since the clinic's midnight. */
+export const clinicMinutesOfDay = (now = new Date()): number => Math.floor(clinicSecondsOfDay(now) / 60);
+
+/** A moment as the clinic's "9:05 AM". */
+export function clinicClock12(d: Date): string {
+  const c = LIVE ? clinicWall(d) : d;
+  const hours = LIVE ? c.getUTCHours() : c.getHours();
+  const minutes = LIVE ? c.getUTCMinutes() : c.getMinutes();
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The moment a clinic date (YYYY-MM-DD) and clinic time (minutes since midnight) stand for. */
+export function clinicMoment(dateKey: string, minutes: number): Date {
+  const [y, mo, d] = dateKey.split('-').map(Number);
+  if (!LIVE) return new Date(y, mo - 1, d, Math.floor(minutes / 60), minutes % 60);
+  return new Date(Date.UTC(y, mo - 1, d, Math.floor(minutes / 60), minutes % 60) - CLINIC_OFFSET_MS);
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

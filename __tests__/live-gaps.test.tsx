@@ -375,3 +375,111 @@ describe('going on duty before verification, live', () => {
     expect(useAppointments.getState().onDuty).toBe(true);
   });
 });
+
+/* ------------------------------------------------- waiting room opening, live */
+
+describe('when the waiting room opens, live', () => {
+  const { roomOpensAt } = require('../src/screens/consultation') as typeof import('../src/screens/consultation');
+  const { loadRoomOpensMinutes } = require('../src/services/live/session') as typeof import('../src/services/live/session');
+
+  it('uses the server’s start time and Settings → waitingRoomOpensMinutes', async () => {
+    expect(roomOpensAt('2026-11-26T05:00:00.000Z', '2026-11-26', '10:30 AM', 15)?.toISOString()).toBe('2026-11-26T04:45:00.000Z');
+    reply('config/public', { status: 200, json: { code: 200, data: { rules: { waitingRoomOpensMinutes: 15 } } } });
+    expect(await loadRoomOpensMinutes()).toBe(15);
+  });
+});
+
+/* ------------------------------------------------------ running late, live */
+
+describe('running late, live', () => {
+  const flows = require('../src/store/flows') as typeof import('../src/store/flows');
+
+  it('reports how many patients the server actually told', async () => {
+    useSession.setState({ token: 'ok' });
+    reply('doctor/running-late', { status: 200, json: { code: 200, data: { minutes: 15, appointments: [{ code: 'A' }, { code: 'B' }] } } });
+    reply('doctor/appointments', { status: 200, json: { code: 200, data: { rows: [], total: 0 } } });
+    expect(await flows.notifyRunningLate()).toBe(2);
+  });
+});
+
+/* ------------------------------------------ resending a prescription, live */
+
+describe('resending a prescription whose first reply was lost, live', () => {
+  const { livePrescriptionsService } = require('../src/services/live/prescriptions') as typeof import('../src/services/live/prescriptions');
+  const rx = (status: 'draft' | 'failed') =>
+    ({ key: 'KDC-AP-1', id: 'draft-KDC-AP-1', patientId: '1', apptId: 'KDC-AP-1', date: '', diagnosis: ['Fever'], medicines: [], advice: [], investigations: [], followUp: { required: false, date: '', mode: 'video', note: '' }, status }) as any;
+
+  beforeEach(() => {
+    useSession.setState({ token: 'ok' });
+    reply('doctor/consultations/KDC-AP-1/prescription', { status: 409, json: { code: 409, message: 'This prescription has been issued and can’t be changed.' } });
+  });
+
+  it('treats an already-issued prescription as sent on a retry', async () => {
+    replies['doctor/consultations/KDC-AP-1/prescription'] = [
+      { status: 409, json: { code: 409, message: 'This prescription has been issued and can’t be changed.' } },
+      { status: 200, json: { code: 200, data: { code: 'KDC-RX-9', status: 'issued', issuedAt: '2026-11-26T05:20:00.000Z' } } },
+    ];
+    await expect(livePrescriptionsService.send(rx('failed'))).resolves.toEqual({ sentAt: '2026-11-26T05:20:00.000Z', code: 'KDC-RX-9' });
+  });
+
+  it('still shows the conflict on a first send', async () => {
+    await expect(livePrescriptionsService.send(rx('draft'))).rejects.toThrow('has been issued');
+  });
+});
+
+/* ------------------------------------------------ withdrawing a prescription */
+
+describe('withdrawing an issued prescription, live', () => {
+  const flows = require('../src/store/flows') as typeof import('../src/store/flows');
+  const { usePrescriptions } = require('../src/store/prescriptions') as typeof import('../src/store/prescriptions');
+  const issued = { key: 'KDC-AP-1', id: 'KDC-RX-9', patientId: '1', apptId: 'KDC-AP-1', date: '', diagnosis: ['Fever'], medicines: [], advice: [], investigations: [], followUp: { required: false, date: '', mode: 'video', note: '' }, status: 'sent' } as any;
+
+  beforeEach(() => {
+    useSession.setState({ token: 'ok' });
+    usePrescriptions.setState({
+      docs: { 'KDC-RX-9': issued },
+      drafts: { 'KDC-AP-1': issued },
+      summaries: [{ id: 'KDC-RX-9', patientId: '1', date: '', title: 'Fever', items: 1, status: 'active' }],
+    });
+  });
+
+  it('posts the reason, marks it withdrawn and frees the consultation for a corrected one', async () => {
+    reply('doctor/prescriptions/KDC-RX-9/cancel', { status: 200, json: { code: 200, data: {} } });
+    reply('doctor/prescriptions?', { status: 200, json: { code: 200, data: { rows: [], total: 0 } } });
+    await expect(flows.withdrawPrescription('KDC-RX-9', '  Wrong dose  ')).resolves.toBe(true);
+    const call = (global as any).fetch.mock.calls.find((c: [string]) => c[0].endsWith('doctor/prescriptions/KDC-RX-9/cancel'));
+    expect(JSON.parse(call[1].body)).toEqual({ reason: 'Wrong dose' });
+    const s = usePrescriptions.getState();
+    expect(s.docs['KDC-RX-9'].cancelled?.reason).toBe('Wrong dose');
+    expect(s.summaries[0].status).toBe('cancelled');
+    expect(s.drafts['KDC-AP-1']).toBeUndefined();
+  });
+
+  it('keeps it issued and says why when the server refuses', async () => {
+    reply('doctor/prescriptions/KDC-RX-9/cancel', { status: 409, json: { code: 409, message: 'This prescription is already cancelled.' } });
+    await expect(flows.withdrawPrescription('KDC-RX-9', 'Wrong dose')).resolves.toBe(false);
+    expect(usePrescriptions.getState().docs['KDC-RX-9'].cancelled).toBeUndefined();
+  });
+});
+
+/* ------------------------------------------------------------ clinic clock */
+
+describe('the clinic’s clock (IST), live', () => {
+  it('reads times on the clinic’s clock whatever the phone’s zone', () => {
+    // 04:00 UTC is 9:30 AM in the clinic.
+    const at = new Date(Date.UTC(2026, 10, 26, 4, 0));
+    expect(date.clinicMinutesOfDay(at)).toBe(9 * 60 + 30);
+    expect(date.clinicClock12(at)).toBe('9:30 AM');
+    expect(date.clinicMoment('2026-11-26', 9 * 60 + 30).toISOString()).toBe('2026-11-26T04:00:00.000Z');
+  });
+});
+
+describe('sub-specialization options', () => {
+  const { subSpecializationsFor } = require('../src/mock-data/options') as typeof import('../src/mock-data/options');
+  it('offers the specialty’s own list, keeps a saved value, and only None for an unknown one', () => {
+    expect(subSpecializationsFor('Dermatology')).toContain('Trichology');
+    expect(subSpecializationsFor('Dermatology')).not.toContain('Electrophysiology');
+    expect(subSpecializationsFor('Dermatology', 'Laser Surgery')).toEqual(expect.arrayContaining(['Laser Surgery', 'None']));
+    expect(subSpecializationsFor('Radiology')).toEqual(['None']);
+  });
+});

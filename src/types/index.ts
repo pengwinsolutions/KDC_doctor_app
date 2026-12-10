@@ -110,7 +110,7 @@ export interface PrescriptionSummary {
   date: string;
   title: string;
   items: number;
-  status: 'active' | 'completed';
+  status: 'active' | 'completed' | 'cancelled';
 }
 
 export interface Vitals {
@@ -202,6 +202,8 @@ export interface Prescription {
   /** Live: in-clinic consultations send the issued prescription to the nearest partner pharmacy too. */
   mode?: 'video' | 'audio' | 'clinic';
   pharmacy?: { name: string; address: string | null; matchedBy: string; status: 'new' | 'viewed' | 'dispensed' | 'withdrawn' };
+  /** Set once the doctor has withdrawn an issued prescription: it no longer stands. */
+  cancelled?: { at: string | null; reason: string | null };
 }
 
 export interface AllergyConflict {

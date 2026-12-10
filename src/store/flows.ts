@@ -1,5 +1,6 @@
 import { services } from '../services';
 import { LIVE } from '../services/config';
+import { ServiceError } from '../services/errors';
 import * as liveSchedule from '../services/live/flows-schedule';
 import * as liveRecords from '../services/live/flows-records';
 import * as liveAccount from '../services/live/flows-account';
@@ -129,10 +130,12 @@ export async function rescheduleAppointment(apptId: string, target: { key: strin
   return null;
 }
 
-export async function notifyRunningLate() {
+/** Resolves with how many patients were told (live: the server's count). */
+export async function notifyRunningLate(): Promise<number> {
   if (LIVE) return liveSchedule.notifyRunningLate();
   await services.appointments.notifyRunningLate(22);
   useAppointments.getState().dismissAction('pa0');
+  return 3;
 }
 
 export async function blockTime(form: BlockTimeForm) {
@@ -251,6 +254,35 @@ export async function sendPrescription(key: string): Promise<SendResult> {
   useConsultation.getState().endCall();
   if (patient.name === 'Sunita Rao') useAppointments.getState().dismissAction('pa1');
   return { ok: true, rx: sent };
+}
+
+/**
+ * Withdraws an issued prescription with the doctor's reason. The server tells the pharmacy not to
+ * dispense it and notifies the patient. The consultation's slot is freed, so a corrected
+ * prescription can be written for the same consultation.
+ */
+export async function withdrawPrescription(id: string, reason: string): Promise<boolean> {
+  const rx = usePrescriptions.getState().docs[id];
+  if (!rx || rx.status !== 'sent' || rx.cancelled) return false;
+  try {
+    await services.prescriptions.cancel(id, reason);
+  } catch (e) {
+    showToast(e instanceof ServiceError ? e.message : 'Couldn’t withdraw the prescription. Try again.', 'critical');
+    return false;
+  }
+  // Keep showing this prescription (now withdrawn) on the screen that is open.
+  useSelection.getState().select({ viewRxId: id });
+  usePrescriptions.setState((s) => {
+    const drafts = { ...s.drafts };
+    if (drafts[rx.key]?.id === id) delete drafts[rx.key];
+    return {
+      docs: { ...s.docs, [id]: { ...rx, cancelled: { at: new Date().toISOString(), reason: reason.trim() } } },
+      summaries: s.summaries.map((x) => (x.id === id ? { ...x, status: 'cancelled' as const } : x)),
+      drafts,
+    };
+  });
+  if (LIVE) void liveRecords.reloadPrescriptions();
+  return true;
 }
 
 /** Confirms the follow-up, placing it on the calendar when one is required. */

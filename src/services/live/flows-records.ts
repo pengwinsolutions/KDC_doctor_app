@@ -211,6 +211,11 @@ export async function sendPrescription(key: string): Promise<SendResult> {
   return { ok: true, rx: sent };
 }
 
+/** After a withdrawal: the server's copy (its reason and time, the pharmacy's status). */
+export function reloadPrescriptions(): Promise<void> {
+  return loadPrescriptions().catch(() => undefined);
+}
+
 export function scheduleFollowUp(key: string, form: FollowUpForm, dateKey?: string): void {
   const state = usePrescriptions.getState();
   const rx = state.drafts[key];

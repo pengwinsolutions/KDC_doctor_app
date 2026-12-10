@@ -41,7 +41,7 @@ import { useNotifications } from '../store/notifications'
 import { usePrescriptions } from '../store/prescriptions'
 import { emptyPatient, useRecords } from '../store/records'
 import { LIVE } from '../services/config'
-import { fullDate, minutesOf, nowTime, timeLabel, TODAY_KEY } from '../utils/date'
+import { clinicMinutesOfDay, clinicSecondsOfDay, fullDate, minutesOf, nowTime, timeLabel, TODAY_KEY } from '../utils/date'
 import { minutesBehind } from '../services/live/flows-schedule'
 import { ServiceError } from '../services'
 import { syncAll } from '../services/live/sync'
@@ -458,13 +458,13 @@ export function PatientCancelledScreen() {
 /** Live: whole minutes since an appointment's start (0 before it, or on another day). */
 function minutesSince(appt: { dateKey: string; time: string }, now = new Date()): number {
   if (appt.dateKey !== TODAY_KEY || !appt.time) return 0
-  return Math.max(0, now.getHours() * 60 + now.getMinutes() - minutesOf(appt.time))
+  return Math.max(0, clinicMinutesOfDay(now) - minutesOf(appt.time))
 }
 
 /** Live: seconds since an appointment's start today (0 before it, or on another day). */
 export function secondsSince(appt: { dateKey: string; time: string }, now = new Date()): number {
   if (appt.dateKey !== TODAY_KEY || !appt.time) return 0
-  return Math.max(0, now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() - minutesOf(appt.time) * 60)
+  return Math.max(0, clinicSecondsOfDay(now) - minutesOf(appt.time) * 60)
 }
 /** "01:42"; past an hour "1:02:05". */
 export const clockOf = (sec: number) => {
@@ -796,10 +796,14 @@ export function RunningLateScreen() {
   const nav = useNav()
   const appointments = useAppointments((st) => st.appointments)
   const people = useRecords((st) => st.patients)
-  // Live: how late, and today's remaining patients (they're the ones told the new times).
+  // Live: how late, and today's remaining patients (they're the ones told the new times): the
+  // server tells booked and waiting-room patients whose slot hasn't ended yet.
   const minutes = LIVE ? minutesBehind() : 22
+  const nowMin = clinicMinutesOfDay()
   const affected = LIVE
-    ? appointments.filter((a) => a.dateKey === TODAY_KEY && a.status === 'upcoming').sort((a, b) => minutesOf(a.time) - minutesOf(b.time))
+    ? appointments
+        .filter((a) => a.dateKey === TODAY_KEY && (a.status === 'upcoming' || a.status === 'waiting') && minutesOf(a.endTime) > nowMin)
+        .sort((a, b) => minutesOf(a.time) - minutesOf(b.time))
     : []
   const rows = LIVE
     ? affected.map((a) => ({ id: a.id, patient: people.find((x) => x.id === a.patientId) ?? emptyPatient(a.patientId), from: a.time, to: timeLabel(minutesOf(a.time) + minutes) }))
@@ -838,13 +842,14 @@ export function RunningLateScreen() {
         <Div className="gap-2.5">
           <Button
             onClick={async () => {
+              let told: number
               try {
-                await notifyRunningLate()
+                told = await notifyRunningLate()
               } catch (e) {
                 showToast('Couldn’t notify your patients', 'critical', e instanceof Error ? e.message : undefined)
                 return
               }
-              showToast(LIVE ? `${count} patient${count === 1 ? '' : 's'} notified of the new times` : '3 patients notified of the new times')
+              showToast(told ? `${told} patient${told === 1 ? '' : 's'} notified of the new times` : 'No patients needed to be notified')
               nav.resetTo('dr-home', 'home')
             }}
           >

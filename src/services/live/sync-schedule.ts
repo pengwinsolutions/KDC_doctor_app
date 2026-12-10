@@ -10,7 +10,7 @@ import { OFFERED_MODES } from '../../types';
 import { useAppointments } from '../../store/appointments';
 import { useAvailability } from '../../store/availability';
 import { useConsultation } from '../../store/consultation';
-import { longDate, minutesOf, setTodayKey, shortDate, timeLabel, TODAY_KEY } from '../../utils/date';
+import { clinicMinutesOfDay, longDate, minutesOf, setTodayKey, shortDate, timeLabel, TODAY_KEY } from '../../utils/date';
 import { api } from './http';
 import { setVisitReports, type VisitReport } from '../../store/visitReports';
 import { registerDomain } from './sync';
@@ -149,7 +149,7 @@ export function toBlock(b: ApiBlock): BlockedTime {
  * and reports awaiting review (the home screen fills in the count from the records store).
  */
 export function pendingFrom(appts: Appointment[], now = new Date()): PendingAction[] {
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowMin = clinicMinutesOfDay(now);
   const overdue = appts.filter((a) => a.dateKey === TODAY_KEY && a.status === 'upcoming' && minutesOf(a.time) + 10 < nowMin);
   const actions: PendingAction[] = [];
   if (overdue.length) {

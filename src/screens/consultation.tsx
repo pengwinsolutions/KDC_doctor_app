@@ -43,7 +43,7 @@ import { useHardwareBack } from '../hooks/useHardwareBack'
 import { useConsultation } from '../store/consultation'
 import { LIVE } from '../services/config'
 import { loadNotes } from '../services/live/flows-records'
-import { useLiveSession, waitingRoomView } from '../services/live/session'
+import { useLiveSession, useRoomOpensMinutes, waitingRoomView } from '../services/live/session'
 import { useCurrentAppointment } from '../store/context'
 import { useDoctor } from '../store/doctor'
 import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectPatient, startConsultation } from '../store/flows'
@@ -51,7 +51,7 @@ import { refreshAppointments } from '../services/live/refresh'
 import { usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
-import { clock } from '../utils/date'
+import { clinicClock12, clinicMoment, clock } from '../utils/date'
 import { notesDraftSchema, notesFinalSchema, type NotesForm } from '../validation/schemas'
 import { showToast } from '../store/toast'
 import { CallRoom, CallVideo, callStatus, useLiveCall } from '../call/CallRoom'
@@ -87,7 +87,8 @@ export function WaitingRoomScreen() {
     const t = setInterval(() => setNow(new Date()), 15_000)
     return () => clearInterval(t)
   }, [])
-  const opensAt = LIVE ? roomOpensAt(appt.dateKey, appt.time) : null
+  const opensMinutes = useRoomOpensMinutes()
+  const opensAt = LIVE ? roomOpensAt(session?.scheduledAt ?? null, appt.dateKey, appt.time, opensMinutes) : null
   const notYet = Boolean(opensAt && now < opensAt && !closed)
   const [starting, setStarting] = React.useState(false)
   const start = async () => {
@@ -1192,18 +1193,23 @@ export function NotesScreen() {
   )
 }
 
-/** When the waiting room opens: 10 minutes before the appointment (the server's default rule). */
-function roomOpensAt(dateKey: string, time: string): Date | null {
-  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(time.trim())
-  if (!dateKey || !m) return null
-  let h = Number(m[1]) % 12
-  if (m[3].toUpperCase() === 'PM') h += 12
-  const [y, mo, d] = dateKey.split('-').map(Number)
-  const at = new Date(y, mo - 1, d, h, Number(m[2]))
-  return new Date(at.getTime() - 10 * 60_000)
+/**
+ * When the waiting room opens: Settings → waitingRoomOpensMinutes before the appointment, as the
+ * server checks it. Uses the server's absolute start time when the session has loaded (the
+ * clinic-time label, read on the clinic's clock, is only a fallback).
+ */
+export function roomOpensAt(scheduledAt: string | null, dateKey: string, time: string, minutesBefore: number): Date | null {
+  const exact = scheduledAt ? Date.parse(scheduledAt) : NaN
+  let start: number
+  if (Number.isFinite(exact)) start = exact
+  else {
+    const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(time.trim())
+    if (!dateKey || !m) return null
+    let h = Number(m[1]) % 12
+    if (m[3].toUpperCase() === 'PM') h += 12
+    start = clinicMoment(dateKey, h * 60 + Number(m[2])).getTime()
+  }
+  return new Date(start - minutesBefore * 60_000)
 }
 
-function clock12(d: Date): string {
-  const h = d.getHours() % 12 || 12
-  return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`
-}
+const clock12 = clinicClock12

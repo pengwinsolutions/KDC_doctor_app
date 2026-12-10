@@ -87,6 +87,8 @@ export interface ApiPrescription {
   investigations: string[];
   followUp: { required: boolean; date: string | null; mode: Mode | null; note: string | null };
   issuedAt: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
 }
 
 /* ----------------------------------------------------------------- Mapping */
@@ -184,6 +186,7 @@ export function toPrescription(p: ApiPrescription): Prescription {
     status: p.status === 'draft' ? 'draft' : 'sent',
     ...(p.mode ? { mode: p.mode } : {}),
     ...(p.pharmacy ? { pharmacy: { name: p.pharmacy.name, address: p.pharmacy.address, matchedBy: p.pharmacy.matchedBy, status: p.pharmacy.status } } : {}),
+    ...(p.status === 'cancelled' ? { cancelled: { at: p.cancelledAt ?? null, reason: p.cancelReason ?? null } } : {}),
   };
 }
 
@@ -193,7 +196,7 @@ const toSummary = (p: ApiPrescription): PrescriptionSummary => ({
   date: dayOf(p.issuedAt),
   title: p.diagnosis[0] ?? 'Prescription',
   items: p.items.length,
-  status: p.active ? 'active' : 'completed',
+  status: p.status === 'cancelled' ? 'cancelled' : p.active ? 'active' : 'completed',
 });
 
 /* ----------------------------------------------------------------- Loaders */

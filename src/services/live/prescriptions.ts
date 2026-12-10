@@ -71,12 +71,26 @@ export const livePrescriptionsService: PrescriptionsService = {
   async send(rx) {
     const appointment = consultationOf(rx);
     if (!appointment) throw new ServiceError('no_consultation', NO_CONSULTATION);
-    const draft = await api.put<DraftReply>(`doctor/consultations/${encodeURIComponent(appointment)}/prescription`, draftBody(rx));
-    const open = draft.conflicts.filter((c) => !c.overridden);
-    if (open.length) {
-      throw new ServiceError('allergy', `Allergy not overridden: ${open.map((c) => `${c.medicine} — ${c.allergen}`).join('; ')}. Edit the medicine to continue.`);
+    const path = `doctor/consultations/${encodeURIComponent(appointment)}/prescription`;
+    try {
+      const draft = await api.put<DraftReply>(path, draftBody(rx));
+      const open = draft.conflicts.filter((c) => !c.overridden);
+      if (open.length) {
+        throw new ServiceError('allergy', `Allergy not overridden: ${open.map((c) => `${c.medicine} — ${c.allergen}`).join('; ')}. Edit the medicine to continue.`);
+      }
+      const issued = await api.post<{ code: string; issuedAt: string | null }>(`${path}/issue`, {});
+      return { sentAt: issued.issuedAt ?? new Date().toISOString(), code: issued.code } as { sentAt: string };
+    } catch (e) {
+      // A retry after the first send's reply was lost (timeout, dropped connection): the server already
+      // issued it and refuses to change it. That is a success, not a failure to show.
+      if (rx.status === 'failed' && e instanceof ServiceError && e.code === 'conflict') {
+        const current = await api.get<{ code: string; status: string; issuedAt: string | null } | null>(path).catch(() => null);
+        if (current?.status === 'issued') return { sentAt: current.issuedAt ?? new Date().toISOString(), code: current.code } as { sentAt: string };
+      }
+      throw e;
     }
-    const issued = await api.post<{ code: string; issuedAt: string | null }>(`doctor/consultations/${encodeURIComponent(appointment)}/prescription/issue`, {});
-    return { sentAt: issued.issuedAt ?? new Date().toISOString(), code: issued.code } as { sentAt: string };
+  },
+  async cancel(code, reason) {
+    await api.post(`doctor/prescriptions/${encodeURIComponent(code)}/cancel`, { reason: reason.trim() });
   },
 };

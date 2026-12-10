@@ -45,7 +45,7 @@ import { useDutyLocked } from '../store/verification'
 import { useNotifications } from '../store/notifications'
 import { countAwaiting, useRecords } from '../store/records'
 import { appointmentsForTab, nextUpcoming, summarize, todaysAppointments } from '../store/selectors'
-import { addDays, greeting, longDate, minutesOf, TODAY_KEY, todayHeader } from '../utils/date'
+import { addDays, clinicMinutesOfDay, greeting, longDate, minutesOf, TODAY_KEY, todayHeader } from '../utils/date'
 import type { Appointment, PendingAction } from '../types'
 
 const QUICK = [
@@ -489,10 +489,9 @@ function liveScheduleRows(today: Appointment[], breakFrom: string): { row: { tim
   return rows.sort((x, y) => minutesOf(x.row.time) - minutesOf(y.row.time))
 }
 
-/** "in 2h 14m", "in 25m" or "now", from the device clock. */
+/** "in 2h 14m", "in 25m" or "now", on the clinic's clock. */
 function startsIn(time: string): string {
-  const now = new Date()
-  const diff = minutesOf(time) - (now.getHours() * 60 + now.getMinutes())
+  const diff = minutesOf(time) - clinicMinutesOfDay()
   if (diff <= 0) return 'now'
   const h = Math.floor(diff / 60)
   return `in ${h ? `${h}h ` : ''}${diff % 60}m`

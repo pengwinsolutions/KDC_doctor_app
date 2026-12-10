@@ -413,7 +413,7 @@ export function PatientPrescriptionsScreen() {
               <Div className="min-w-0 flex-1">
                 <Div className="flex-row items-start justify-between gap-2">
                   <P className="min-w-0 flex-1 text-body-lg font-semibold leading-[20px] text-ink-900">{rx.title}</P>
-                  <StatusBadge tone={rx.status === 'active' ? 'success' : 'neutral'}>{rx.status}</StatusBadge>
+                  <StatusBadge tone={rx.status === 'active' ? 'success' : rx.status === 'cancelled' ? 'critical' : 'neutral'}>{rx.status === 'cancelled' ? 'withdrawn' : rx.status}</StatusBadge>
                 </Div>
                 <P className="mt-1 text-caption tabular-nums text-ink-400">
                   {rx.date} · {rx.items} {rx.items === 1 ? 'medicine' : 'medicines'} · {rx.id}
