@@ -209,7 +209,7 @@ export function WaitingRoomScreen() {
         {!LIVE && <Div className="mt-3 flex-row items-start gap-2.5 rounded-tile bg-brand-50 p-3.5">
           <ShieldCheck className="mt-[1px] h-[16px] w-[16px] shrink-0 text-brand-600" strokeWidth={2.2} />
           <P className="text-body-sm leading-[19px] text-brand-700">
-            End-to-end encrypted. Consultations are not recorded unless both you and the patient consent.
+            This consultation is private and encrypted. Consultations are not recorded unless both you and the patient consent.
           </P>
         </Div>}
       </Div>
