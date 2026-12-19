@@ -113,10 +113,12 @@ describe('login', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('goes to OTP with a valid mobile and password', async () => {
+  it('signs straight in with a valid mobile and password (no code screen)', async () => {
     const h = makeHarness(<Auth.LoginScreen />);
     await h.press('Continue');
-    expect(mockNavigate).toHaveBeenCalledWith('dr-otp');
+    expect(mockNavigate).not.toHaveBeenCalledWith('dr-otp');
+    expect(mockResetTo).toHaveBeenCalled();
+    expect(useSession.getState().token).toBeTruthy();
   });
 
   it('shows the OTP error for 000000 and proceeds with any other code', async () => {
@@ -242,6 +244,22 @@ describe('prescription allergy flow (Rahul, Penicillin)', () => {
   it('routes a successful send to the sent screen and into history', async () => {
     const h = makeHarness(<Rx.ReviewPrescriptionScreen />);
     await h.press('Send Prescription');
+    expect(mockNavigate).toHaveBeenCalledWith('dr-rx-sent');
+    expect(usePrescriptions.getState().drafts[DEFAULT_APPT_ID].status).toBe('sent');
+  });
+
+  it('without a diagnosis, asks first: add one, or skip and send', async () => {
+    usePrescriptions.getState().updateDraft(DEFAULT_APPT_ID, { diagnosis: [] });
+    const h = makeHarness(<Rx.ReviewPrescriptionScreen />);
+    await h.press('Send Prescription');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(usePrescriptions.getState().drafts[DEFAULT_APPT_ID].status).not.toBe('sent');
+    await h.press('Add a diagnosis');
+    expect(mockNavigate).toHaveBeenCalledWith('dr-notes');
+
+    mockNavigate.mockClear();
+    await h.press('Send Prescription');
+    await h.press('Skip & send prescription');
     expect(mockNavigate).toHaveBeenCalledWith('dr-rx-sent');
     expect(usePrescriptions.getState().drafts[DEFAULT_APPT_ID].status).toBe('sent');
   });

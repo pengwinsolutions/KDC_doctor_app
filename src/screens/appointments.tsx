@@ -34,7 +34,7 @@ import { useAppointments } from '../store/appointments'
 import { useDoctor } from '../store/doctor'
 import { useAvailability } from '../store/availability'
 import { useCurrentAppointment } from '../store/context'
-import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation, startConsultation } from '../store/flows'
+import { acceptRequest, cancelAppointment, markArrived, roomFor, rescheduleAppointment, selectAppointment, selectPatient, beginConsultation, startConsultation, writePrescriptionFor } from '../store/flows'
 import { useEarnings } from '../store/earnings'
 import { useRecords } from '../store/records'
 import { useSelection } from '../store/selection'
@@ -43,7 +43,7 @@ import { showToast } from '../store/toast'
 import type { Appointment } from '../types'
 import { OFFERED_MODES } from '../types'
 import { LIVE } from '../services/config'
-import { usePrescriptions } from '../store/prescriptions'
+import { hasIssuedRx, usePrescriptions } from '../store/prescriptions'
 import { addDays, clinicMinutesOfDay, dateOptions, fullDate, keyOfLabel, minutesOf, longDate, monthYear, parseKey, TIME_OPTIONS, TODAY_KEY, toKey } from '../utils/date'
 
 /* ============================================ 09 — Appointment list ======= */
@@ -280,6 +280,7 @@ export function AppointmentDetailScreen() {
   const s = overdue ? { label: 'Not closed', tone: 'caution', dotShape: 'ring' as const } : STATUS[a.status]
   const [confirmCancel, setConfirmCancel] = React.useState(false)
   const [rescheduling, setRescheduling] = React.useState(false)
+  const hasRx = usePrescriptions((st) => hasIssuedRx(st.docs, a.id))
   const closed = a.status === 'completed' || a.status === 'cancelled' || a.status === 'no-show'
   // What the server accepts (it refuses the rest): cancel before the consultation starts; reschedule a
   // confirmed booking (not a request); a no-show once it's booked.
@@ -432,7 +433,7 @@ export function AppointmentDetailScreen() {
             tone="caution"
             icon={<UserX className="h-[16px] w-[16px]" strokeWidth={2.2} />}
             title="This appointment wasn’t closed"
-            body="Its time has passed. Mark it a no-show if the patient didn’t join, or cancel it (the patient is refunded in full)."
+            body="Its time has passed. Mark it a no-show if the patient didn’t join, reschedule it if you couldn’t attend, or cancel it (the patient is refunded in full)."
           />
         ) : (
         <Banner
@@ -478,9 +479,21 @@ export function AppointmentDetailScreen() {
         </StickyBar>
       ) : (
         <StickyBar>
-          <Button variant="tertiary" onClick={() => openPatient('dr-patient-history')}>
-            View consultation record
-          </Button>
+          <Div className="gap-2.5">
+            {/* Live: the server takes a prescription after the visit too (never sent, or withdrawn to be corrected). */}
+            {LIVE && a.status === 'completed' && !hasRx && (
+              <Button
+                onClick={async () => {
+                  if (await writePrescriptionFor(a.id)) nav.navigate('dr-rx-create')
+                }}
+              >
+                Write prescription
+              </Button>
+            )}
+            <Button variant="tertiary" onClick={() => openPatient('dr-patient-history')}>
+              View consultation record
+            </Button>
+          </Div>
         </StickyBar>
       )}
 
@@ -519,7 +532,7 @@ export function AppointmentDetailScreen() {
 /** Why the doctor cancels: sent to the patient with the cancellation notice. */
 export const CANCEL_REASONS = ['Emergency at the hospital', 'Unwell', 'Personal emergency', 'Clinic closed', 'Patient asked to cancel'] as const
 
-function RescheduleSheet({ appt, onClose }: { appt: Appointment; onClose: () => void }) {
+export function RescheduleSheet({ appt, onClose }: { appt: Appointment; onClose: () => void }) {
   const options = React.useMemo(() => dateOptions(30), [])
   const [dateLabel, setDateLabel] = React.useState(options[1]?.label ?? '')
   const [time, setTime] = React.useState(appt.time.replace(/^(\d):/, '0$1:'))
@@ -584,7 +597,7 @@ export function CalendarScreen() {
   const days = Array.from({ length: dayCount }, (_, i) => {
     const date = i + 1
     const key = toKey(new Date(first.getFullYear(), first.getMonth(), date))
-    const load = [0, 2, 9, 5, 12, 7, 0][(date + 3) % 7]
+    const load = LIVE ? appointmentsOnDay(appointments, key).length : [0, 2, 9, 5, 12, 7, 0][(date + 3) % 7]
     return { date, key, load, blocked: blockedDays.has(key), today: key === TODAY_KEY }
   })
   const weekDayIndex = parseKey(selected).getDay()
@@ -593,9 +606,9 @@ export function CalendarScreen() {
   const dayAppts = appointmentsOnDay(appointments, selected)
   const moveMonth = (delta: number) => setCursor(toKey(new Date(first.getFullYear(), first.getMonth() + delta, 1)))
   const isTodaySelected = selected === TODAY_KEY
-  const subtitle = isTodaySelected
-    ? `${dayAppts.length + 1} appointments · ${rupee(earningsToday)}`
-    : `${dayAppts.length} appointments · ${rupee(dayAppts.reduce((sum, a) => sum + a.fee, 0))}`
+  // The blueprint's today counts one more than it lists (demo only).
+  const dayCountShown = dayAppts.length + (isTodaySelected && !LIVE ? 1 : 0)
+  const subtitle = `${dayCountShown} ${dayCountShown === 1 ? 'appointment' : 'appointments'} · ${rupee(isTodaySelected ? earningsToday : dayAppts.reduce((sum, a) => sum + a.fee, 0))}`
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
@@ -680,7 +693,7 @@ export function CalendarScreen() {
         <Div>
           <SectionHeader title={isTodaySelected ? fullDate(TODAY_KEY, false) : longDate(selected)} subtitle={subtitle} className="!px-0 pb-2.5" />
           <Div className="gap-2.5">
-            {(isTodaySelected ? appointments.filter(isToday).slice(0, 4) : dayAppts).map((x) => (
+            {(isTodaySelected && !LIVE ? appointments.filter(isToday).slice(0, 4) : dayAppts).map((x) => (
               <ApptCard
                 key={x.id}
                 appt={x}

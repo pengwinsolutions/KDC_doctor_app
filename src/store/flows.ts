@@ -3,6 +3,7 @@ import { LIVE } from '../services/config';
 import { ServiceError } from '../services/errors';
 import * as liveSchedule from '../services/live/flows-schedule';
 import * as liveRecords from '../services/live/flows-records';
+import { loadAppointment } from '../services/live/sync-schedule';
 import * as liveAccount from '../services/live/flows-account';
 import { unresolvedConflicts } from '../domain/allergy';
 import type { Appointment, BankUpdate, Prescription } from '../types';
@@ -32,7 +33,7 @@ export function selectAppointment(apptId: string) {
 }
 
 export function selectPatient(patientId: string) {
-  useSelection.getState().select({ patientId, apptId: null });
+  useSelection.getState().select({ patientId, apptId: null, rxKey: null, viewRxId: null });
 }
 
 export async function loadSchedule() {
@@ -90,6 +91,12 @@ export async function markNoShow(apptId: string): Promise<boolean> {
   useAppointments.getState().setStatus(apptId, 'no-show', 'Patient did not join').catch(() => undefined);
   useConsultation.getState().clearActive();
   return true;
+}
+
+/** Resolves true once the patient was reminded to join (live: by push and SMS, rate-limited by the server). */
+export async function remindPatient(apptId: string): Promise<boolean> {
+  if (LIVE) return liveSchedule.remindPatient(apptId);
+  return Boolean(apptOf(apptId));
 }
 
 /** Resolves true once cancelled (live: the patient is refunded and told the reason). */
@@ -196,6 +203,27 @@ export function ensureRxDraft(key: string) {
     const diagnosis = useConsultation.getState().draftFor(key).diagnosis;
     usePrescriptions.getState().ensureDraft(key, { patientId: appt.patientId, apptId: appt.id, diagnosis });
   }
+}
+
+/** Points the next screen at this prescription's own visit, whatever was selected meanwhile. */
+export function selectRx(key: string) {
+  const rx = usePrescriptions.getState().drafts[key];
+  useSelection.getState().select({ rxKey: key, viewRxId: null, ...(rx?.apptId ? { apptId: rx.apptId, patientId: rx.patientId } : {}) });
+}
+
+/** A prescription for a visit that is already closed: a corrected one after a withdrawal, or one never sent. True: the draft is open. */
+export async function writePrescriptionFor(apptId: string): Promise<boolean> {
+  if (LIVE && !apptOf(apptId)) {
+    try {
+      await loadAppointment(apptId);
+    } catch (e) {
+      showToast(e instanceof ServiceError ? e.message : 'Couldn’t open the consultation. Try again.', 'critical');
+      return false;
+    }
+  }
+  selectAppointment(apptId);
+  ensureRxDraft(apptId);
+  return true;
 }
 
 export type SendResult =

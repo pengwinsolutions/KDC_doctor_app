@@ -18,3 +18,9 @@ export function tidyDoctorName(name: string): string {
   const rest = words.join(' ');
   return titled && rest ? `Dr. ${rest}` : rest;
 }
+
+/** "34 yrs · Female" (short: "34 yrs · F"). What isn't recorded is left out, never guessed. */
+export function ageSex({ age, gender }: { age: number | null; gender: string }, short = false): string {
+  const sex = short && gender !== 'Other' ? gender.charAt(0) : gender;
+  return [age === null ? '' : `${age} yrs`, sex].filter(Boolean).join(' · ');
+}

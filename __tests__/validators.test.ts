@@ -64,9 +64,9 @@ describe('clinical notes', () => {
   });
   const notes = { chiefComplaint: '', symptoms: [], observations: '', assessment: '', diagnosis: [], advice: [], vitals: { bp: '', pulse: '', weight: '', spo2: '' } };
   it('lets a draft be saved incomplete', () => expect(ok(notesDraftSchema, notes)).toBe(true));
-  it('requires complaint and diagnosis before prescribing', () => {
+  it('requires the complaint before prescribing; the diagnosis is optional', () => {
     expect(ok(notesFinalSchema, notes)).toBe(false);
-    expect(ok(notesFinalSchema, { ...notes, chiefComplaint: 'Chest pain', diagnosis: ['Angina'] })).toBe(true);
+    expect(ok(notesFinalSchema, { ...notes, chiefComplaint: 'Chest pain' })).toBe(true);
   });
   it('requires explicit acknowledgement and a reason to override', () => {
     expect(ok(allergyOverrideSchema, { acknowledged: false, reason: 'Benefit outweighs risk here' })).toBe(false);

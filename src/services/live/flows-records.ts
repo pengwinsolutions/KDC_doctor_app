@@ -14,7 +14,7 @@ import { unresolvedConflicts } from '../../domain/allergy';
 import { saltsOf } from '../../domain/medicines';
 import { useAppointments } from '../../store/appointments';
 import { useConsultation } from '../../store/consultation';
-import { usePrescriptions } from '../../store/prescriptions';
+import { canSendRx, usePrescriptions } from '../../store/prescriptions';
 import { useRecords } from '../../store/records';
 import { useSelection } from '../../store/selection';
 import { showToast } from '../../store/toast';
@@ -106,32 +106,62 @@ export async function loadNotes(apptId: string): Promise<ConsultationDraft | nul
  * an app restart (or another device) carries on with it. Issuing sends the final version.
  */
 const pendingSaves = new Map<string, ReturnType<typeof setTimeout>>();
+/** Drafts whose last save failed: told once per failure streak, not on every retry. */
+const failingSaves = new Set<string>();
+const SAVE_RETRY_MS = 10_000;
+
+/** Saves the latest draft; a network or server failure is shown (without blocking the screen) and retried until it lands or a newer edit saves. */
+export function saveDraft(key: string, appointment: string): Promise<void> {
+  const latest = usePrescriptions.getState().drafts[key];
+  if (latest?.status !== 'draft') return Promise.resolve();
+  return api.put(`doctor/consultations/${encodeURIComponent(appointment)}/prescription`, draftBody(latest)).then(
+    () => {
+      if (failingSaves.delete(key)) showToast('Prescription draft saved', 'success');
+    },
+    (e: unknown) => {
+      const retry = e instanceof ServiceError && e.code === 'unavailable';
+      if (!failingSaves.has(key)) showToast('Prescription draft not saved', 'caution', retry ? 'Your changes are kept on this phone. Retrying…' : e instanceof Error ? e.message : undefined);
+      failingSaves.add(key);
+      if (!retry || pendingSaves.has(key)) return;
+      const t = setTimeout(() => {
+        pendingSaves.delete(key);
+        void saveDraft(key, appointment);
+      }, SAVE_RETRY_MS);
+      (t as { unref?: () => void }).unref?.();
+      pendingSaves.set(key, t);
+    },
+  );
+}
+
 if (LIVE) usePrescriptions.subscribe((s, prev) => {
   for (const [key, rx] of Object.entries(s.drafts)) {
     if (rx === prev.drafts[key] || rx.status !== 'draft') continue;
     const appointment = consultationOf(rx);
-    if (!appointment || !(rx.medicines.length || rx.diagnosis.length)) continue;
+    if (!appointment || !(canSendRx(rx) || rx.diagnosis.length || rx.followUp.required)) continue;
     clearTimeout(pendingSaves.get(key));
     pendingSaves.set(
       key,
       setTimeout(() => {
         pendingSaves.delete(key);
-        const latest = usePrescriptions.getState().drafts[key];
-        if (latest?.status === 'draft') api.put(`doctor/consultations/${encodeURIComponent(appointment)}/prescription`, draftBody(latest)).catch(() => undefined);
+        void saveDraft(key, appointment);
       }, 1200),
     );
   }
 });
 
-async function pullServerDraft(apptId: string) {
+/** The consultation's prescription as saved (or issued) on the server, unless this phone has changes of its own. */
+export async function pullServerDraft(apptId: string) {
   try {
     const p = await api.get<ApiPrescription | null>(`doctor/consultations/${encodeURIComponent(apptId)}/prescription`);
     if (!p) return;
     const rx = toPrescription(p);
     usePrescriptions.setState((s) => {
       const local = s.drafts[apptId];
-      if (local && (local.medicines.length || local.diagnosis.length) && p.status === 'draft') return s;
-      return { drafts: { ...s.drafts, [apptId]: { ...rx, key: apptId } } };
+      if (p.status !== 'draft' || !local) return { drafts: { ...s.drafts, [apptId]: { ...rx, key: apptId } } };
+      // A draft just opened here holds at most the notes' diagnosis: the saved one wins, with that diagnosis.
+      const untouched = local.id === `draft-${apptId}` && !canSendRx(local) && !local.followUp.required;
+      if (!untouched) return s;
+      return { drafts: { ...s.drafts, [apptId]: { ...rx, key: apptId, diagnosis: local.diagnosis.length ? local.diagnosis : rx.diagnosis } } };
     });
   } catch {
     // No draft yet, or the consultation can't be read: the local draft stands.
@@ -139,7 +169,11 @@ async function pullServerDraft(apptId: string) {
 }
 
 /** The patient's consultation in progress with this doctor, if any. */
-const inProgressFor = (patientId: string) => useAppointments.getState().appointments.find((a) => a.patientId === patientId && a.status === 'in-progress');
+const inProgressFor = (patientId: string) => {
+  const open = useAppointments.getState().appointments.filter((a) => a.patientId === patientId && a.status === 'in-progress');
+  // The visit the doctor opened, not an older one of the same patient that was never closed.
+  return open.find((a) => a.id === useSelection.getState().apptId) ?? open[0];
+};
 /** A prescription can be issued only inside this patient's consultation (the server refuses one without). */
 export const hasConsultationFor = (patientId: string) => Boolean(inProgressFor(patientId));
 
@@ -174,7 +208,7 @@ export async function sendPrescription(key: string): Promise<SendResult> {
     showToast(NO_CONSULTATION, 'critical');
     return { ok: false, reason: 'missing' };
   }
-  if (rx.medicines.length === 0) return { ok: false, reason: 'empty' };
+  if (!canSendRx(rx)) return { ok: false, reason: 'empty' };
   const patient = useRecords.getState().patientById(rx.patientId);
   // The app's gate, with each medicine's composition from the catalogue where known.
   const withSalts = rx.medicines.map((m) => ({ ...m, salts: saltsOf(m) }));
@@ -223,6 +257,6 @@ export function scheduleFollowUp(key: string, form: FollowUpForm, dateKey?: stri
   const date = dateKey ? longDate(dateKey) : form.date;
   state.updateDraft(key, { followUp: { required: form.required, date, mode: form.mode, note: form.note, scheduled: form.required } });
   if (rx.status === 'sent' && form.required) {
-    showToast('This prescription is already sent. The follow-up applies to the next one.', 'info');
+    showToast('This prescription is already sent. A follow-up can’t be added to it.', 'info');
   }
 }

@@ -8,8 +8,10 @@ export type ApptStatus = 'waiting' | 'upcoming' | 'in-progress' | 'completed' | 
 export interface Patient {
   id: string;
   name: string;
-  age: number;
-  gender: 'Male' | 'Female';
+  /** null: not recorded. */
+  age: number | null;
+  /** '' : not recorded. */
+  gender: 'Male' | 'Female' | 'Other' | '';
   photo?: string;
   blood: string;
   mobileMasked: string;
@@ -27,6 +29,8 @@ export interface Patient {
   documents?: number;
   /** Live: those documents, to open (GET doctor/patients/:id/documents/:docId/content). */
   documentFiles?: PatientDocument[];
+  /** Live: prescriptions this doctor gave them before (known once the record is opened). */
+  prescriptions?: { id: string; date: string; diagnosis: string[]; cancelled: boolean }[];
 }
 
 export interface PatientDocument {
@@ -424,6 +428,8 @@ export interface DoctorNotification {
   patientId?: string;
   /** Live: a lab report the notification is about (opens that report). */
   reportId?: string;
+  /** Live: the support ticket the notification is about (opens that ticket). */
+  ticketId?: string;
 }
 
 export interface TicketMessage {
@@ -431,6 +437,8 @@ export interface TicketMessage {
   at: string;
   name?: string;
   text: string;
+  /** Live: ids of the files sent with the message. */
+  attachments?: number[];
 }
 
 export interface SupportTicket {

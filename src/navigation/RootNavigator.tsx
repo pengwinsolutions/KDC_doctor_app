@@ -86,10 +86,22 @@ function MainTabs() {
 
 export const navigationRef = createNavigationContainerRef<ParamListBase>();
 
-/** Development only: `kdcdoctor://s/<screen-id>` opens a screen for QA captures. */
+/**
+ * Development: `kdcdoctor://s/<screen-id>` opens any screen for QA captures.
+ * Release: `kdcdoctor://<tab-screen>` opens a tab root only, the same way a tapped push does:
+ * it waits until the doctor is signed in and loaded, so it never skips sign-in.
+ */
 function useDevDeepLink() {
   useEffect(() => {
-    if (!__DEV__) return;
+    if (!__DEV__) {
+      const openRelease = (url?: string | null) => {
+        const id = url?.match(/^kdcdoctor:\/\/([\w-]+)\/?$/)?.[1];
+        if (id && routes.tabRoots.has(ALIASES[id] ?? id)) openPush({ screen: id });
+      };
+      void Linking.getInitialURL().then(openRelease).catch(() => undefined);
+      const sub = Linking.addEventListener('url', (e) => openRelease(e.url));
+      return () => sub.remove();
+    }
     const open = (url: string | null) => {
       const id = url?.match(/:\/\/s\/([\w-]+)/)?.[1];
       if (id && navigationRef.isReady()) {
@@ -132,6 +144,7 @@ async function openPushRoute(route: PushRoute) {
     selectAppointment(route.apptId);
   }
   if (route.reportId) useSelection.getState().select({ reportId: route.reportId });
+  if (route.ticketId) useSelection.getState().select({ ticketId: route.ticketId });
   if (!navigationRef.isReady()) return;
   const target = ALIASES[route.screen] ?? route.screen;
   if (routes.tabRoots.has(target)) navigationRef.dispatch(CommonActions.navigate(MAIN, { screen: target }));

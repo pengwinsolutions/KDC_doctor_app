@@ -156,6 +156,17 @@ export async function markNoShow(apptId: string): Promise<boolean> {
   return true;
 }
 
+/** Push and SMS asking the patient to join; the server refuses it while they're in the room, or again within a few minutes (and says why). */
+export async function remindPatient(apptId: string): Promise<boolean> {
+  try {
+    await api.post(`doctor/consultations/${encodeURIComponent(apptId)}/remind-patient`, {});
+  } catch (e) {
+    showToast(messageOf(e, 'Couldn’t send the reminder'), 'critical');
+    return false;
+  }
+  return true;
+}
+
 /** The patient is refunded in full and told (with the doctor's reason). Resolves true once the server cancelled it. */
 export async function cancelAppointment(apptId: string, reason = 'Cancelled by the doctor'): Promise<boolean> {
   if (!apptOf(apptId)) return false;

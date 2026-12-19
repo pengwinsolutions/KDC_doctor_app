@@ -56,7 +56,7 @@ function PageOne() {
       <Div className=" grid-cols-2 gap-x-5 gap-y-[3px] px-4 py-2.5">
         <MetaLine k="Patient" v={patient.name} />
         <MetaLine k="Collected" v={r.collected} />
-        <MetaLine k="Age / Sex" v={`${patient.age} Y / ${patient.gender[0]}`} />
+        <MetaLine k="Age / Sex" v={[patient.age === null ? '' : `${patient.age} Y`, patient.gender === 'Other' ? 'Other' : patient.gender.charAt(0)].filter(Boolean).join(' / ') || '—'} />
         <MetaLine k="Reported" v={r.reported} />
         <MetaLine k="Patient ID" v={patient.id} />
         <MetaLine k="Ref. by" v={r.refBy} />

@@ -21,7 +21,7 @@ describe('where a notification opens', () => {
     ['bank_account', 'doctor.bank_reviewed', { screen: 'dr-bank' }],
     ['verification', 'doctor.verification_decided', { screen: 'dr-verification' }],
     ['verification', 'doctor.documents_requested', { screen: 'dr-verification' }],
-    ['support_ticket', 'doctor.support_replied', { screen: 'dr-support' }],
+    ['support_ticket', 'doctor.support_replied', { screen: 'dr-ticket', ticketId: 'KDC-AP-1' }],
   ])('%s (%s)', (type, event, target) => {
     expect(notificationTarget({ type, code: 'KDC-AP-1', event })).toEqual(target);
   });
@@ -45,6 +45,8 @@ describe('where a notification opens', () => {
     // The server sends a missing code as ''.
     expect(pushRoute({ data: { type: 'bank_account', code: '', event: 'doctor.bank_reviewed' } })).toEqual({ screen: 'dr-bank' });
     expect(pushRoute({ data: { type: 'lab_report', code: 'KDC-LR-4', event: 'doctor.report_uploaded' } })).toEqual({ screen: 'dr-report-detail', reportId: 'KDC-LR-4' });
+    expect(pushRoute({ data: { type: 'support_ticket', code: 'KDC-ST-2', event: 'doctor.support_replied' } })).toEqual({ screen: 'dr-ticket', ticketId: 'KDC-ST-2' });
+    expect(pushRoute({ data: { type: 'support_ticket', code: '', event: 'doctor.support_replied' } })).toEqual({ screen: 'dr-support' });
     expect(pushRoute({ data: { type: 'campaign', code: 'KDC-CM-1', event: 'campaign' } })).toBeNull();
     expect(pushRoute({ data: {} })).toBeNull();
     expect(pushRoute(null)).toBeNull();

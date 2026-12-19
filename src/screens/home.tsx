@@ -35,6 +35,7 @@ import { DEFAULT_APPT_ID } from '../mock-data/seed'
 import { useNav } from '../navigation/navigation'
 import { RegistrationChecklist } from '../components/doctor/RegistrationChecklist'
 import { BankNudge } from '../components/doctor/BankNudge'
+import { ageSex } from '../utils/name'
 import { useAppointments } from '../store/appointments'
 import { useAvailability } from '../store/availability'
 import { LIVE } from '../services/config'
@@ -514,8 +515,7 @@ function RecentPatientCard({ patient: p, onOpen }: { patient: import('../types')
             )}
           </Div>
           <P className="text-left text-body-sm text-ink-500">
-            {p.age} yrs · {p.gender}
-            {p.city ? ` · ${p.city}` : ''}
+            {[ageSex(p), p.city].filter(Boolean).join(' · ')}
           </P>
           <Div className="mt-2 flex-row flex-wrap gap-1.5">
             {blood && (

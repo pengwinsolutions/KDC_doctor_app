@@ -221,13 +221,18 @@ export function ModalSheet({
 
 /* ------------------------------------------------------------------- Modal */
 
+/** A centred popup. Tapping outside it, or Android's back, closes it. */
 export function Modal({
+  visible,
+  onClose,
   icon,
   tone = 'brand',
   title,
   body,
   actions,
 }: {
+  visible: boolean
+  onClose: () => void
   icon?: React.ReactNode
   tone?: 'brand' | 'critical' | 'caution'
   title: string
@@ -240,15 +245,19 @@ export function Modal({
     caution: 'bg-caution-50 text-caution-600',
   }[tone]
   return (
-    <Div className="absolute inset-0 z-50 flex-col items-center justify-center px-7">
-      <Div className="absolute inset-0 bg-ink-900/42 " />
-      <Div className="relative w-full animate-riseIn rounded-[22px] bg-white p-6 text-center shadow-lift">
-        {icon && <Div className={`mx-auto flex-col h-[58px] w-[58px] items-center justify-center rounded-[20px] ${tones}`}>{icon}</Div>}
-        <P className="mt-4 text-title-md text-ink-900">{title}</P>
-        {body && <P className="mt-2 text-body leading-[21px] text-ink-500">{body}</P>}
-        <Div className="mt-6 gap-2.5">{actions}</Div>
-      </Div>
-    </Div>
+    <RNModal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <FrameBox>
+        <Div className="absolute inset-0 z-50 flex-col items-center justify-center px-7">
+          <Btn onPress={onClose} accessibilityLabel="Close" className="absolute inset-0 bg-ink-900/42 " />
+          <Div className="relative w-full max-w-[400px] rounded-[22px] bg-white p-6 text-center shadow-lift">
+            {icon && <Div className={`mx-auto flex-col h-[58px] w-[58px] items-center justify-center rounded-[20px] ${tones}`}>{icon}</Div>}
+            <P className="mt-4 text-title-md text-ink-900">{title}</P>
+            {body && <P className="mt-2 text-body leading-[21px] text-ink-500">{body}</P>}
+            <Div className="mt-6 gap-2.5">{actions}</Div>
+          </Div>
+        </Div>
+      </FrameBox>
+    </RNModal>
   )
 }
 

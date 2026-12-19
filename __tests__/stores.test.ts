@@ -37,12 +37,10 @@ beforeEach(() => {
 });
 
 describe('session', () => {
-  it('logs in, verifies the OTP and persists the session', async () => {
-    const s = useSession.getState();
-    await s.requestOtp('98490 11204', 'Kdc@doctor');
-    expect(useSession.getState().otpMobile).toBe('9849011204');
-    await useSession.getState().verifyOtp('123456');
+  it('signs in with mobile and password (no code) and persists the session', async () => {
+    expect(await useSession.getState().requestOtp('98490 11204', 'Kdc@doctor')).toBe(true);
     expect(useSession.getState().token).toBeTruthy();
+    expect(useSession.getState().mobile).toBe('9849011204');
     const stored = await useSession.persist.getOptions().storage!.getItem('session');
     expect((stored as any).state.token).toBeTruthy();
     expect((stored as any).state.otpMobile).toBeUndefined();

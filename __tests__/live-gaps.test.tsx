@@ -483,3 +483,28 @@ describe('sub-specialization options', () => {
     expect(subSpecializationsFor('Radiology')).toEqual(['None']);
   });
 });
+
+describe('prescription autosave, live', () => {
+  const { saveDraft } = require('../src/services/live/flows-records') as typeof import('../src/services/live/flows-records');
+  const { usePrescriptions } = require('../src/store/prescriptions') as typeof import('../src/store/prescriptions');
+  const { useToastStore } = require('../src/store/toast') as typeof import('../src/store/toast');
+
+  it('says so when a save fails, retries, and says when it lands', async () => {
+    jest.useFakeTimers();
+    useSession.setState({ token: 'ok' });
+    usePrescriptions.setState({ drafts: {} });
+    usePrescriptions.getState().ensureDraft('KDC-AP-1', { patientId: 'p1' });
+    reply('doctor/consultations/KDC-AP-1/prescription', { status: 503, json: { code: 503, message: 'Down' } }, { status: 200, json: { code: 200, message: 'OK', data: null } });
+    await saveDraft('KDC-AP-1', 'KDC-AP-1');
+    expect(useToastStore.getState().current).toMatchObject({ tone: 'caution', title: 'Prescription draft not saved' });
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls.filter((c) => c.url.endsWith('KDC-AP-1/prescription'))).toHaveLength(2);
+    expect(useToastStore.getState().current).toMatchObject({ tone: 'success', title: 'Prescription draft saved' });
+    jest.useRealTimers();
+  });
+});

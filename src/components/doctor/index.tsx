@@ -28,6 +28,7 @@ import { rupee } from '../../mock-data/mock'
 import type { Appointment, ApptStatus, Mode, Patient, Report } from '../../types'
 import { useRecords } from '../../store/records'
 import { isOpenFromEarlier } from '../../store/selectors'
+import { ageSex } from '../../utils/name'
 import { shortDate } from '../../utils/date'
 
 /* ------------------------------------------------------- Consultation mode */
@@ -165,8 +166,8 @@ export function VerifiedDoctorBadge({ size = 15 }: { size?: number }) {
 export function PatientMeta({ patient, extra }: { patient: Patient; extra?: React.ReactNode }) {
   return (
     <P className="truncate text-body-sm text-ink-500">
-      {patient.age} yrs · {patient.gender === 'Male' ? 'M' : 'F'}
-      {extra ? <> · {extra}</> : null}
+      {ageSex(patient, true)}
+      {extra ? <>{ageSex(patient, true) ? ' · ' : ''}{extra}</> : null}
     </P>
   )
 }
@@ -356,7 +357,7 @@ export function ScheduleRow({
             <Div className="min-w-0 flex-1">
               <P className="truncate text-body-sm font-bold text-ink-900">{p!.name}</P>
               <P className="truncate text-[11px] text-ink-500">
-                {p!.age} yrs · {MODE[appt!.mode].full}
+                {p!.age === null ? '' : `${p!.age} yrs · `}{MODE[appt!.mode].full}
               </P>
             </Div>
             <StatusBadge tone={s!.tone} dot={s!.dotShape === 'dot'}>

@@ -25,7 +25,7 @@ export interface NotificationSubject {
   event?: string | null;
 }
 
-export type NotificationTarget = Pick<DoctorNotification, 'action' | 'screen' | 'apptId' | 'reportId'>;
+export type NotificationTarget = Pick<DoctorNotification, 'action' | 'screen' | 'apptId' | 'reportId' | 'ticketId'>;
 
 /**
  * Where a notification leads in the app, from what it's about. One table for the inbox and for
@@ -51,7 +51,7 @@ export function notificationTarget({ type, code, event }: NotificationSubject): 
     case 'verification':
       return { screen: 'dr-verification' };
     case 'support_ticket':
-      return { screen: 'dr-support' };
+      return code ? { screen: 'dr-ticket', ticketId: code } : { screen: 'dr-support' };
     default:
       return {};
   }

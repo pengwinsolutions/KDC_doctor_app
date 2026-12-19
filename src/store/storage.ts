@@ -29,3 +29,10 @@ export function installId(): string {
   }
   return id;
 }
+
+/** True once per install: the first call before this app install has an id (and gives it one). */
+export function firstLaunch(): boolean {
+  const first = !mmkv.getString(INSTALL_ID_KEY);
+  installId();
+  return first;
+}

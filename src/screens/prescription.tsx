@@ -20,7 +20,7 @@ import { ScreenHeader } from '../components/ui/Nav'
 import { Button, IconButton, StickyBar } from '../components/ui/Button'
 import { Field, SearchInput, SelectField, TextArea, Toggle } from '../components/ui/Inputs'
 import { Card, Divider, MetaChip, SectionHeader, StatusBadge, KeyValue } from '../components/ui/Display'
-import { Banner, ModalSheet } from '../components/ui/Feedback'
+import { Banner, LoadingState, Modal, ModalSheet, StateBlock } from '../components/ui/Feedback'
 import { Logo, EcgLine } from '../components/ui/Logo'
 import { MODE, PatientAvatar, PatientMeta, DoctorAvatar } from '../components/doctor/index'
 import { rupee } from '../mock-data/mock'
@@ -37,14 +37,16 @@ import { useAppointments } from '../store/appointments'
 import { useConsultation } from '../store/consultation'
 import { useCurrentRxKey } from '../store/context'
 import { useDoctor } from '../store/doctor'
-import { ensureRxDraft, roomFor, scheduleFollowUp, selectAppointment, sendPrescription, withdrawPrescription } from '../store/flows'
-import { usePrescriptions } from '../store/prescriptions'
+import { ensureRxDraft, roomFor, scheduleFollowUp, selectAppointment, selectRx, sendPrescription, withdrawPrescription, writePrescriptionFor } from '../store/flows'
+import { canSendRx, hasIssuedRx, NOTHING_TO_SEND, usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
+import { ageSex } from '../utils/name'
 import { useSelection } from '../store/selection'
 import { nextUpcoming } from '../store/selectors'
 import { showToast } from '../store/toast'
 import { injectFailure } from '../services'
 import { LIVE } from '../services/config'
+import { loadPrescription } from '../services/live/sync-records'
 import { loadAppointment } from '../services/live/sync-schedule'
 import { useEarnings } from '../store/earnings'
 import type { CatalogMedicine, PrescribedMedicine } from '../types'
@@ -54,12 +56,18 @@ import { followUpSchema, type FollowUpForm } from '../validation/schemas'
 
 /** The draft in hand, kept alive across the consultation's screens. */
 function useCurrentRx() {
+  const nav = useNav()
   const key = useCurrentRxKey()
   const rx = usePrescriptions((st) => st.drafts[key])
   React.useEffect(() => {
     if (!rx) ensureRxDraft(key)
   }, [rx, key])
-  return { key, rx }
+  /** Opens the next screen on this same visit. */
+  const go = (screen: string) => {
+    selectRx(key)
+    nav.navigate(screen)
+  }
+  return { key, rx, go }
 }
 
 const ADVICE_TEMPLATES = ['Restrict salt intake to under 5 g per day.', 'Home BP log twice weekly, morning and evening.', 'Brisk walk 30 minutes, five days a week.', 'Review immediately if symptoms worsen.']
@@ -70,8 +78,7 @@ const entrySchema = z.object({ value: z.string().trim().min(2, 'Enter a value') 
 type EditorState = { index?: number; catalog?: CatalogMedicine; medicine?: PrescribedMedicine } | null
 
 export function CreatePrescriptionScreen() {
-  const nav = useNav()
-  const { key, rx } = useCurrentRx()
+  const { key, rx, go } = useCurrentRx()
   const patient = useRecords((st) => st.patientById(rx?.patientId ?? ''))
   // Live: the patient's allergies and current medicines from the server before prescribing (the
   // allergy banner and the add-medicine check read them; a repeat within a minute is skipped).
@@ -117,14 +124,13 @@ export function CreatePrescriptionScreen() {
     else if (LIVE) setQuery(label)
   }
   const toReview = () => {
-    if (rx.medicines.length === 0) {
+    if (!canSendRx(rx)) {
       setNoMedicines(true)
       return
     }
     setNoMedicines(false)
     updateDraft(key, { reviewed: true })
-    useSelection.getState().select({ viewRxId: null })
-    nav.navigate('dr-rx-review')
+    go('dr-rx-review')
   }
   const addInvestigation = investigationForm.handleSubmit((v) => {
     updateDraft(key, { investigations: [...rx.investigations, v.value.trim()] })
@@ -162,7 +168,7 @@ export function CreatePrescriptionScreen() {
           <Div className="mb-2 flex-row items-center justify-between">
             <P className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-500">Diagnosis</P>
             <Btn
-              onPress={() => nav.navigate('dr-notes')}
+              onPress={() => go('dr-notes')}
               className="tap text-body-sm font-semibold text-brand-600"
             >
               Edit
@@ -331,7 +337,7 @@ export function CreatePrescriptionScreen() {
           </Div>
           <Divider className="my-3" />
           <Btn
-            onPress={() => nav.navigate('dr-followup')}
+            onPress={() => go('dr-followup')}
             className="tap flex-row w-full items-center justify-between text-left"
           >
             <Span className="flex-row items-center gap-2.5">
@@ -344,7 +350,7 @@ export function CreatePrescriptionScreen() {
       </Div>
 
       <StickyBar>
-        <FieldError message={noMedicines ? 'Add at least one medicine' : undefined} />
+        <FieldError message={noMedicines && !canSendRx(rx) ? NOTHING_TO_SEND : undefined} />
         <Div className="mb-2.5 flex-row items-center justify-between">
           <Span className="text-caption text-ink-500">
             {rx.medicines.length} {rx.medicines.length === 1 ? 'medicine' : 'medicines'} · {rx.followUp.required ? '1 follow-up' : 'No follow-up'}
@@ -404,33 +410,53 @@ export function CreatePrescriptionScreen() {
 
 export function ReviewPrescriptionScreen() {
   const nav = useNav()
-  const { key, rx: draft } = useCurrentRx()
-  const viewRxId = useSelection((st) => st.viewRxId)
+  const { key, rx: draft, go } = useCurrentRx()
+  const [viewRxId, setViewRxId] = React.useState(() => useSelection.getState().viewRxId)
   const viewed = usePrescriptions((st) => (viewRxId ? st.docs[viewRxId] : undefined))
   const doctor = useDoctor((st) => st.profile)
-  const rx = viewed ?? draft
+  // The one asked for, or nothing: never the draft of whichever visit was open before.
+  const rx = viewRxId ? viewed : draft
+  const [missing, setMissing] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (LIVE && viewRxId && !viewed) loadPrescription(viewRxId).catch((e: unknown) => setMissing(e instanceof Error ? e.message : 'Try again in a moment.'))
+  }, [viewRxId, viewed])
   const patient = useRecords((st) => st.patientById(rx?.patientId ?? ''))
   const appointment = useAppointments((st) => st.appointments.find((a) => a.id === rx?.apptId))
   const [sending, setSending] = React.useState(false)
   const [blocked, setBlocked] = React.useState<string | null>(null)
   const [withdrawing, setWithdrawing] = React.useState(false)
+  const [askDiagnosis, setAskDiagnosis] = React.useState(false)
+  const replaced = usePrescriptions((st) => Boolean(rx?.apptId && hasIssuedRx(st.docs, rx.apptId)))
 
-  if (!rx) return <Screen background="bg-canvas" padBottom={false}><Div /></Screen>
+  if (!rx)
+    return (
+      <Screen background="bg-canvas" padBottom={false}>
+        <ScreenHeader title="Prescription" subtitle={viewRxId ?? undefined} />
+        <Div className="flex-1 flex-col justify-center pb-[120px]">
+          {LIVE && viewRxId && !missing ? (
+            <LoadingState label="Opening the prescription…" />
+          ) : (
+            <StateBlock icon={<FileX2 className="h-[31px] w-[31px]" strokeWidth={1.8} />} title="Prescription not found" body={missing ?? 'There is no prescription to show for this visit.'} />
+          )}
+        </Div>
+      </Screen>
+    )
   const readOnly = rx.status === 'sent'
   const cancelled = rx.cancelled
 
   const send = async () => {
+    setAskDiagnosis(false)
     setSending(true)
     const result = await sendPrescription(key)
     setSending(false)
     if (result.ok) {
-      nav.navigate('dr-rx-sent')
+      go('dr-rx-sent')
     } else if (result.reason === 'failed') {
-      nav.navigate('dr-st-rx-failed')
+      go('dr-st-rx-failed')
     } else if (result.reason === 'allergy') {
       setBlocked(result.unresolved.map((c) => `${c.medicine} — ${c.allergen}`).join('; '))
     } else if (result.reason === 'empty') {
-      showToast('Add at least one medicine', 'critical')
+      showToast(NOTHING_TO_SEND, 'critical')
     }
   }
   const share = () => void Share.share({ message: `Prescription ${rx.id} for ${patient.name}` }).catch(() => undefined)
@@ -498,7 +524,7 @@ export function ReviewPrescriptionScreen() {
               <P className="text-[10px] font-bold uppercase tracking-[.08em] text-ink-400">Patient</P>
               <P className="mt-1.5 text-body-lg font-semibold text-ink-900">{patient.name}</P>
               <P className="text-caption text-ink-500">
-                {patient.age} yrs · {patient.gender}
+                {ageSex(patient)}
               </P>
               <P className="mt-0.5 text-caption tabular-nums text-ink-400">{patient.id}</P>
             </Div>
@@ -509,20 +535,21 @@ export function ReviewPrescriptionScreen() {
             </Div>
           </Div>
 
-          <Block title="Diagnosis">
+          {rx.diagnosis.length > 0 && <Block title="Diagnosis">
             {rx.diagnosis.map((d) => (
               <Div key={d} className="flex-row gap-2.5">
                 <Span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-critical-600" />
                 <P className="text-body-lg font-medium leading-[21px] text-ink-900">{d}</P>
               </Div>
             ))}
-          </Block>
+          </Block>}
 
           <Block
             title="Medication"
             trailing={<Span className="rounded-[6px] bg-brand-600 px-1.5 py-[3px] font-display text-[11px] font-extrabold tracking-[.02em] text-white">Rx</Span>}
           >
             <Div className="gap-3">
+              {rx.medicines.length === 0 && <P className="text-body text-ink-500">No medicines prescribed</P>}
               {rx.medicines.map((m, i) => (
                 <Div key={`${m.name}-${i}`} className="rounded-tile bg-ink-50/70 p-3.5">
                   <Div className="flex-row items-start gap-2.5">
@@ -620,7 +647,7 @@ export function ReviewPrescriptionScreen() {
               block={false}
               className="w-[56px] !px-0"
               aria-label="Edit prescription"
-              onClick={() => nav.navigate('dr-rx-create')}
+              onClick={() => go('dr-rx-create')}
             >
               <Pencil className="h-[18px] w-[18px]" strokeWidth={2.2} />
             </Button>
@@ -628,7 +655,8 @@ export function ReviewPrescriptionScreen() {
             <Button
               className="flex-1"
               loading={sending}
-              onClick={send}
+              // The diagnosis is optional: ask once, then send either way.
+              onClick={() => (rx.diagnosis.length ? void send() : setAskDiagnosis(true))}
               onLongPress={() => {
                 injectFailure('prescriptions.send')
                 send()
@@ -642,11 +670,53 @@ export function ReviewPrescriptionScreen() {
       )}
       {readOnly && !cancelled && (
         <StickyBar>
-          <Button variant="tertiary" onClick={() => setWithdrawing(true)} icon={<FileX2 className="h-[16px] w-[16px]" strokeWidth={2.2} />}>
+          <Button
+            variant="tertiary"
+            onClick={() => {
+              // Withdrawing drops the visit's draft: stay on this document.
+              setViewRxId(rx.id)
+              setWithdrawing(true)
+            }}
+            icon={<FileX2 className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+          >
             Withdraw prescription
           </Button>
         </StickyBar>
       )}
+      {cancelled && rx.apptId && !replaced && (
+        <StickyBar>
+          <Button
+            onClick={async () => {
+              if (await writePrescriptionFor(rx.apptId!)) nav.navigate('dr-rx-create')
+            }}
+            icon={<Pencil className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+          >
+            Write corrected prescription
+          </Button>
+        </StickyBar>
+      )}
+      <Modal
+        visible={askDiagnosis}
+        onClose={() => setAskDiagnosis(false)}
+        icon={<Stethoscope className="h-[26px] w-[26px] text-brand-600" strokeWidth={2} />}
+        title="No diagnosis added"
+        body={`Add a diagnosis in the clinical notes, or send this prescription to ${patient.name} without one.`}
+        actions={
+          <>
+            <Button
+              onClick={() => {
+                setAskDiagnosis(false)
+                go('dr-notes')
+              }}
+            >
+              Add a diagnosis
+            </Button>
+            <Button variant="tertiary" onClick={send}>
+              Skip & send prescription
+            </Button>
+          </>
+        }
+      />
       <WithdrawSheet visible={withdrawing} rxId={rx.id} onClose={() => setWithdrawing(false)} />
     </Screen>
   )
@@ -720,14 +790,14 @@ function Block({
 export function PrescriptionSentScreen() {
   const nav = useNav()
   const commissionPct = useEarnings((st) => st.commissionPct)
-  const { rx } = useCurrentRx()
+  const { rx, go } = useCurrentRx()
   const patient = useRecords((st) => st.patientById(rx?.patientId ?? ''))
   const appt = useAppointments((st) => st.appointments.find((a) => a.id === rx?.apptId))
   const netFee = Math.round((appt?.fee ?? 0) * (1 - commissionPct / 100))
   if (!rx) return <Screen background="bg-white" padBottom={false}><Div /></Screen>
 
   // Live: the follow-up went out with the prescription (it can't be added after issuing).
-  const nextStep = () => nav.navigate(!LIVE && rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
+  const nextStep = () => go(!LIVE && rx.followUp.required && !rx.followUp.scheduled ? 'dr-followup' : 'dr-consult-complete')
 
   return (
     <Screen background="bg-white" padBottom={false}>
@@ -745,7 +815,7 @@ export function PrescriptionSentScreen() {
           <P className="mt-2 max-w-[290px] text-center text-body-lg leading-[23px] text-ink-500">
             {rx.pharmacy
               ? `${patient.name} has it in the KDC+ app, and a copy went to ${rx.pharmacy.name} for collection.`
-              : `${patient.name} has it in the KDC+ app and can order the medicines directly.`}
+              : `${patient.name} has it in the KDC+ app${rx.medicines.length ? ' and can order the medicines directly' : ''}.`}
           </P>
         </Div>
 
@@ -764,9 +834,13 @@ export function PrescriptionSentScreen() {
           <Div className="p-4">
             <KeyValue label="Prescription ID" value={rx.id} />
             <KeyValue label="Date" value={rx.date} />
-            <KeyValue label="Medicines" value={`${rx.medicines.length} ${rx.medicines.length === 1 ? 'item' : 'items'}`} />
+            {rx.medicines.length ? (
+              <KeyValue label="Medicines" value={`${rx.medicines.length} ${rx.medicines.length === 1 ? 'item' : 'items'}`} />
+            ) : (
+              <KeyValue label="Includes" value={rx.investigations.length ? (rx.advice.length ? 'Tests and advice' : 'Tests') : 'Advice'} />
+            )}
             <KeyValue label="Follow-up" value={rx.followUp.required ? rx.followUp.date : 'Not required'} tone={rx.followUp.required ? 'success' : undefined} />
-            {LIVE && rx.mode === 'clinic' ? (
+            {LIVE && rx.mode === 'clinic' && rx.medicines.length ? (
               <KeyValue label="Pharmacy" value={rx.pharmacy ? `${rx.pharmacy.name} · ${rx.pharmacy.matchedBy}` : 'No partner pharmacy near the clinic'} tone={rx.pharmacy ? 'success' : undefined} />
             ) : null}
           </Div>
@@ -810,7 +884,7 @@ export function PrescriptionSentScreen() {
               View prescription
             </Button>
             {!LIVE && (
-              <Button variant="tertiary" className="flex-1" onClick={() => nav.navigate('dr-followup')}>
+              <Button variant="tertiary" className="flex-1" onClick={() => go('dr-followup')}>
                 Start follow-up
               </Button>
             )}
@@ -832,13 +906,13 @@ const FOLLOW_UP_PRESETS = [
 
 export function FollowUpScreen() {
   const nav = useNav()
-  const { key, rx } = useCurrentRx()
+  const { key, rx, go } = useCurrentRx()
   const patient = useRecords((st) => st.patientById(rx?.patientId ?? ''))
   const fees = useDoctor((st) => st.profile.fees)
   const dates = React.useMemo(() => dateOptions(120), [])
   const form = useZodForm<FollowUpForm>(followUpSchema, {
     required: rx?.followUp.required ?? true,
-    date: rx?.followUp.date ?? longDate(addDays(TODAY_KEY, 28)),
+    date: rx?.followUp.date || longDate(addDays(TODAY_KEY, 28)),
     // An older audio follow-up becomes video: audio is no longer offered.
     mode: rx?.followUp.mode && rx.followUp.mode !== 'audio' ? rx.followUp.mode : 'video',
     note: rx?.followUp.note ?? '',
@@ -849,8 +923,14 @@ export function FollowUpScreen() {
   const { field: note, fieldState: noteState } = useController({ control: form.control, name: 'note' })
 
   const submit = form.handleSubmit((v) => {
+    if (LIVE && !rx) return showToast('Couldn’t save the follow-up', 'critical', 'Open the consultation again and add it from there.')
     scheduleFollowUp(key, v, keyOfLabel(v.date, dates))
-    nav.navigate('dr-consult-complete')
+    // Live: it only goes out with the prescription, so nothing is completed here.
+    if (LIVE) {
+      if (rx?.status !== 'sent') showToast(v.required ? 'Follow-up added. It goes out with the prescription.' : 'No follow-up on this prescription', v.required ? 'success' : 'info')
+      return nav.back()
+    }
+    go('dr-consult-complete')
   })
 
   return (
@@ -932,16 +1012,18 @@ export function FollowUpScreen() {
           </Field>
         </Card>
 
-        <Banner
-          tone="brand"
-          icon={<CalendarClock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
-          title="You have 4 open slots that week"
-          body="The patient will see only your available times when they book."
-        />
+        {!LIVE && (
+          <Banner
+            tone="brand"
+            icon={<CalendarClock className="h-[16px] w-[16px]" strokeWidth={2.2} />}
+            title="You have 4 open slots that week"
+            body="The patient will see only your available times when they book."
+          />
+        )}
       </Div>
 
       <StickyBar>
-        <Button onClick={submit}>Schedule Follow-up</Button>
+        <Button onClick={submit}>{LIVE ? 'Save follow-up' : 'Schedule Follow-up'}</Button>
       </StickyBar>
     </Screen>
   )
@@ -970,6 +1052,8 @@ export function ConsultCompleteScreen() {
   const appt = appointments.find((a) => a.id === rx.apptId)
   const next = nextUpcoming(appointments, rx.apptId)
   const nextPatient = useRecords.getState().patientById(next?.patientId ?? '')
+  // Live: a corrected prescription (or one after a restart) has no call timed on this phone.
+  const timed = !LIVE || (active?.endedAt && active.apptId === rx.apptId)
   const seconds = active?.endedAt ? Math.round((active.endedAt - active.startedAt) / 1000) : 846
   const duration = `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} sec`
   const fee = appt?.fee ?? 800
@@ -984,7 +1068,7 @@ export function ConsultCompleteScreen() {
           <P className="mt-5 text-center font-display text-[25px] font-extrabold leading-[30px] tracking-[-0.5px] text-ink-900">
             Consultation completed
           </P>
-          <P className="mt-2 text-body text-ink-500">{duration} · {rupee(LIVE ? Math.round(fee * (1 - commissionPct / 100)) : fee)} earned</P>
+          <P className="mt-2 text-body text-ink-500">{timed ? `${duration} · ` : ''}{rupee(LIVE ? Math.round(fee * (1 - commissionPct / 100)) : fee)} earned</P>
         </Div>
 
         <Card elevation="tile" padded={false} className="mt-6 overflow-hidden">
@@ -999,7 +1083,7 @@ export function ConsultCompleteScreen() {
           <Divider />
           {[
             { label: 'Clinical notes', value: 'Saved', done: true },
-            { label: 'Prescription', value: rx.medicines.length ? `${rx.medicines.length} ${rx.medicines.length === 1 ? 'medicine' : 'medicines'} sent` : 'None', done: rx.medicines.length > 0 },
+            { label: 'Prescription', value: rx.medicines.length ? `${rx.medicines.length} ${rx.medicines.length === 1 ? 'medicine' : 'medicines'} sent` : rx.status === 'sent' ? 'Sent' : 'None', done: rx.medicines.length > 0 || rx.status === 'sent' },
             { label: 'Follow-up', value: rx.followUp.required ? rx.followUp.date : 'Not required', done: true },
             { label: 'Settlement', value: LIVE ? nextPayout : 'Wed, 8 Oct', done: false },
           ].map((r, i, arr) => (

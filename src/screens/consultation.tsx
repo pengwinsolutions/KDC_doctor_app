@@ -35,6 +35,7 @@ import { VisitReportsCard } from '../components/doctor/VisitReports'
 import { consultationDraft } from '../mock-data/mock'
 import { AUDIO_DEFAULT_APPT_ID, DEFAULT_APPT_ID } from '../mock-data/seed'
 import { useNav } from '../navigation/navigation'
+import { RescheduleSheet } from './appointments'
 import { useController } from 'react-hook-form'
 import { z } from 'zod'
 import { FieldError, FormInput, FormTextArea, useZodForm } from '../components/ui/Form'
@@ -42,14 +43,16 @@ import { useCallClock } from '../hooks/useCallClock'
 import { useHardwareBack } from '../hooks/useHardwareBack'
 import { useConsultation } from '../store/consultation'
 import { LIVE } from '../services/config'
-import { loadNotes } from '../services/live/flows-records'
+import { loadNotes, pullServerDraft } from '../services/live/flows-records'
 import { useLiveSession, useRoomOpensMinutes, waitingRoomView } from '../services/live/session'
-import { useCurrentAppointment } from '../store/context'
+import { NO_APPOINTMENT, useCurrentAppointment } from '../store/context'
 import { useDoctor } from '../store/doctor'
-import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectPatient, startConsultation } from '../store/flows'
+import { beginConsultation, completeWithoutPrescription, ensureRxDraft, selectAppointment, selectPatient, startConsultation } from '../store/flows'
 import { refreshAppointments } from '../services/live/refresh'
 import { usePrescriptions } from '../store/prescriptions'
 import { useRecords } from '../store/records'
+import { ageSex } from '../utils/name'
+import { useAppointments } from '../store/appointments'
 import { useSelection } from '../store/selection'
 import { clinicClock12, clinicMoment, clock } from '../utils/date'
 import { notesDraftSchema, notesFinalSchema, type NotesForm } from '../validation/schemas'
@@ -91,6 +94,7 @@ export function WaitingRoomScreen() {
   const opensAt = LIVE ? roomOpensAt(session?.scheduledAt ?? null, appt.dateKey, appt.time, opensMinutes) : null
   const notYet = Boolean(opensAt && now < opensAt && !closed)
   const [starting, setStarting] = React.useState(false)
+  const [rescheduling, setRescheduling] = React.useState(false)
   const start = async () => {
     setStarting(true)
     const screen = await startConsultation(appt.id)
@@ -215,7 +219,14 @@ export function WaitingRoomScreen() {
         <Button variant="success" disabled={Boolean(closed) || notYet} loading={starting} onClick={() => void start()} icon={<Video className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
           {closed ? 'Can’t be started' : notYet && opensAt ? `Opens at ${clock12(opensAt)}` : 'Start Consultation'}
         </Button>
+        {/* Only before the call has started: a started consultation can't be moved. */}
+        {!closed && appt.status !== 'in-progress' && (
+          <Button variant="tertiary" className="mt-2.5" onClick={() => setRescheduling(true)} icon={<CalendarClock className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
+            Can’t join? Reschedule
+          </Button>
+        )}
       </StickyBar>
+      {rescheduling && <RescheduleSheet appt={appt} onClose={() => setRescheduling(false)} />}
     </Screen>
   )
 }
@@ -311,7 +322,7 @@ function VideoCallView({ notice }: { notice?: string | null }) {
     if (swapped && !live?.ownCamera) setSwapped(false)
   }, [swapped, live?.ownCamera])
   const panel = [
-    { Icon: UserRound, label: 'Patient', screen: 'dr-patient-profile' },
+    { Icon: UserRound, label: 'Patient', screen: 'dr-call-patient' },
     { Icon: ClipboardList, label: 'Notes', screen: 'dr-notes' },
     { Icon: Pill, label: 'Prescribe', screen: 'dr-rx-create' },
     { Icon: FlaskConical, label: 'Reports', screen: 'dr-reports' },
@@ -370,7 +381,7 @@ function VideoCallView({ notice }: { notice?: string | null }) {
             <Div className="min-w-0">
               <P className="truncate text-title-sm text-white">{patient.name}</P>
               <P className="truncate text-body-sm text-white/75">
-                {patient.age} yrs · {patient.gender === 'Male' ? 'M' : 'F'} · {patient.blood}
+                {[ageSex(patient, true), patient.blood].filter(Boolean).join(' · ')}
               </P>
             </Div>
             <Div className="flex-row shrink-0 items-center gap-2">
@@ -553,7 +564,7 @@ function AudioCallView({ notice }: { notice?: string | null }) {
 
           <P className="mt-7 text-title-lg text-white">{p.name}</P>
           <P className="mt-1 text-body-lg text-white/60">
-            {p.age} yrs · {p.gender} · {MODE[a.mode].full}
+            {[ageSex(p), MODE[a.mode].full].filter(Boolean).join(' · ')}
           </P>
 
           <Div className="mt-6 flex-row items-center gap-2.5 rounded-chip bg-white/10 px-4 py-2.5 ring-1 ring-inset  ring-white/14">
@@ -573,11 +584,21 @@ function AudioCallView({ notice }: { notice?: string | null }) {
         </Div>
 
         {/* Reason stays on screen — the doctor is listening, not reading a record */}
-        <Div className="mt-7 w-full px-6">
+        <Div className="mt-7 w-full gap-2.5 px-6">
           <Div className="rounded-tile bg-white/8 p-3.5 ring-1 ring-inset  ring-white/12">
             <P className="text-[10px] font-bold uppercase tracking-[.1em] text-white/45">Reason</P>
             <P className="mt-1.5 text-body leading-[21px] text-white/85">{a.reason}</P>
           </Div>
+          <Btn
+            onPress={() => {
+              selectPatient(p.id)
+              useSelection.getState().select({ apptId: a.id, rxKey: a.id })
+              nav.navigate('dr-call-patient')
+            }}
+            className="tap flex-row items-center justify-center gap-2 rounded-tile bg-white/10 py-3 ring-1 ring-inset ring-white/14">
+            <UserRound className="h-[16px] w-[16px] text-white" strokeWidth={2.1} />
+            <Span className="text-body-sm font-semibold text-white">Patient profile</Span>
+          </Btn>
         </Div>
 
         <Div className="mt-auto flex-row h-[40px] items-end justify-center gap-[3px] pb-2">
@@ -659,10 +680,10 @@ export function WorkspaceScreen() {
   const draft = useConsultation((st) => st.drafts[appt.id])
   const rx = usePrescriptions((st) => st.drafts[appt.id])
   const seconds = useCallClock(appt.id, 846)
-  // Live: the server's saved notes (after a restart, or from another device), so the checklist and
-  // the "notes missing" check reflect what's really saved.
+  // Live: the server's saved prescription and notes (after a restart, or from another device), so the
+  // checklist, the "notes missing" check and the unsent-draft warning reflect what's really saved.
   React.useEffect(() => {
-    if (LIVE && appt.id) void loadNotes(appt.id)
+    if (LIVE && appt.id) void pullServerDraft(appt.id).then(() => loadNotes(appt.id))
   }, [appt.id])
   const d = draft ?? { chiefComplaint: '', symptoms: [], observations: '', assessment: '', diagnosis: [], advice: [], vitals: { bp: '', pulse: '', weight: '', spo2: '' } }
 
@@ -681,9 +702,20 @@ export function WorkspaceScreen() {
   const followUpDone = filled[6]
 
   const prescribe = () => {
+    selectAppointment(appt.id)
+    // Live: once sent it can only be read (and withdrawn), not edited.
+    if (LIVE && rx?.status === 'sent') {
+      useSelection.getState().select({ viewRxId: rx.id })
+      return nav.navigate('dr-rx-review')
+    }
     ensureRxDraft(appt.id)
     nav.navigate('dr-rx-create')
   }
+  // Live: completing without a prescription never sends the draft, so say what would be left behind.
+  const unsent =
+    LIVE && rx && rx.status !== 'sent'
+      ? [rx.medicines.length && 'medicines', rx.investigations.length && 'tests', rx.advice.some((x) => x.trim()) && 'advice', rx.followUp.required && 'a follow-up'].filter(Boolean)
+      : []
   const canRejoin = useCanRejoin(appt)
   // Live: the call opens only once the server has started it again (its error shows otherwise).
   const [rejoining, setRejoining] = React.useState(false)
@@ -739,7 +771,7 @@ export function WorkspaceScreen() {
             <Div className="min-w-0 flex-1">
               <P className="truncate text-title-sm text-white">{patient.name}</P>
               <P className="truncate text-body-sm text-white/60">
-                {patient.age} yrs · {patient.gender} · Blood group {patient.blood}
+                {[ageSex(patient), `Blood group ${patient.blood}`].filter(Boolean).join(' · ')}
               </P>
             </Div>
             <Span className="shrink-0 rounded-[7px] bg-white/10 px-2 py-1 text-[10.5px] font-semibold tabular-nums text-white/80">
@@ -820,7 +852,7 @@ export function WorkspaceScreen() {
             className="tap flex-row w-full items-center justify-center gap-2 rounded-[11px] border border-dashed border-brand-300 bg-brand-50/60 py-3 text-body font-bold text-brand-700"
           >
             <Plus className="h-[16px] w-[16px]" strokeWidth={2.6} />
-            {rxDone ? `${rx?.medicines.length} medicines · Edit` : 'Add medicines'}
+            {LIVE && rx?.status === 'sent' ? 'Sent · View' : LIVE && rxDone && !rx?.medicines.length ? 'Edit prescription' : rxDone ? `${rx?.medicines.length} medicines · Edit` : 'Add medicines'}
           </Btn>
         </ClinicalSection>
 
@@ -834,6 +866,7 @@ export function WorkspaceScreen() {
           ) : (
             <Btn
               onPress={() => {
+                selectAppointment(appt.id)
                 ensureRxDraft(appt.id)
                 nav.navigate('dr-followup')
               }}
@@ -891,6 +924,11 @@ export function WorkspaceScreen() {
             ? `Add the ${notesMissing.join(' and ')} to the notes first: every consultation record needs them.`
             : 'Your notes are saved to the patient’s record and the consultation is closed.'}
         </P>
+        {unsent.length > 0 && (
+          <P className="pb-2 text-body font-semibold leading-[22px] text-critical-700">
+            The prescription draft has not been sent. The patient won’t get what is in it: {unsent.join(', ')}. To send it, choose Write prescription.
+          </P>
+        )}
       </ModalSheet>
     </Screen>
   )
@@ -964,7 +1002,9 @@ function VitalField({ control, name, label }: { control: any; name: string; labe
 
 export function NotesScreen() {
   const nav = useNav()
-  const appt = useCurrentAppointment(DEFAULT_APPT_ID)
+  // Fixed while the notes are open: a tapped notification selects another visit, and these notes must not be saved to it.
+  const [apptId] = React.useState(useCurrentAppointment(DEFAULT_APPT_ID).id)
+  const appt = useAppointments((st) => st.appointments.find((a) => a.id === apptId)) ?? NO_APPOINTMENT
   const patient = useRecords((st) => st.patientById(appt.patientId))
   const [stored] = React.useState(() => useConsultation.getState().draftFor(appt.id))
   const saveDraft = useConsultation((st) => st.saveDraft)
@@ -1013,6 +1053,7 @@ export function NotesScreen() {
       await saveDraft(appt.id, values)
       updateRx(appt.id, { diagnosis: values.diagnosis })
       showToast('Draft saved')
+      selectAppointment(appt.id)
       nav.navigate(next)
     } catch (e) {
       // Nothing is lost: the notes stay on screen to save again.
@@ -1102,7 +1143,7 @@ export function NotesScreen() {
         <Card elevation="tile">
           <Div className="mb-2 flex-row items-center justify-between">
             <P className="text-body-sm font-semibold text-ink-600">
-              Diagnosis <Span className="text-critical-600">*</Span>
+              Diagnosis
             </P>
             <Btn
               onPress={() => setEditing({ list: 'diagnosis' })}

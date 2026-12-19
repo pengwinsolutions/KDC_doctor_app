@@ -19,6 +19,18 @@ interface PrescriptionsState {
   addSent: (rx: Prescription, summary: PrescriptionSummary) => void;
 }
 
+/**
+ * Whether there is anything to send. Live: a medicine, a test or advice, as the server accepts (a
+ * one-letter line isn't sent, so it doesn't count). The demo asks for a medicine.
+ */
+export const canSendRx = (rx: Pick<Prescription, 'medicines' | 'investigations' | 'advice'>) =>
+  rx.medicines.length > 0 || (LIVE && [...rx.investigations, ...rx.advice].some((x) => x.trim().length >= 2));
+export const NOTHING_TO_SEND = LIVE ? 'Add a medicine, advice or a test' : 'Add at least one medicine';
+
+/** Whether a prescription that still stands (sent, not withdrawn) exists for this visit. */
+export const hasIssuedRx = (docs: Record<string, Prescription>, apptId: string) =>
+  Object.values(docs).some((d) => d.apptId === apptId && d.status === 'sent' && !d.cancelled);
+
 const nextRxId = () => `KDC-RX-2026-${90000 + Math.floor(Math.random() * 9999)}`;
 
 export const usePrescriptions = create<PrescriptionsState>()(
@@ -46,7 +58,8 @@ export const usePrescriptions = create<PrescriptionsState>()(
         set((s) => ({ drafts: { ...s.drafts, [key]: draft } }));
       },
       updateDraft: (key, patch) =>
-        set((s) => (s.drafts[key] ? { drafts: { ...s.drafts, [key]: { ...s.drafts[key], ...patch } } } : s)),
+        // Live: one already sent is shown as it was issued; the server takes no changes to it.
+        set((s) => (s.drafts[key] && !(LIVE && s.drafts[key].status === 'sent') ? { drafts: { ...s.drafts, [key]: { ...s.drafts[key], ...patch } } } : s)),
       saveMedicine: (key, medicine, index) => {
         const draft = get().drafts[key];
         if (!draft) return;

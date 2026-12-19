@@ -29,21 +29,28 @@ export interface LiveSession {
 
 /** The server's default for Settings → healthcare.waitingRoomOpensMinutes. */
 export const DEFAULT_ROOM_OPENS_MINUTES = 10;
-let roomOpens: Promise<number> | null = null;
+interface PublicConfig {
+  rules?: { waitingRoomOpensMinutes?: number };
+  /** The server has Google Maps set up for address auto-fill (GET /geo/*). */
+  addressAutofill?: boolean;
+}
+let publicConfig: Promise<PublicConfig | null> | null = null;
 
-/** How many minutes before the start the waiting room opens (Settings → waitingRoomOpensMinutes, 0–60), read once per launch. */
+/** GET /config/public?app=doctor, read once per launch (null, and tried again next time, when it fails). */
+export function loadPublicConfig(): Promise<PublicConfig | null> {
+  publicConfig ??= request<PublicConfig>('GET', 'config/public?app=doctor', undefined, { auth: false }).catch(() => {
+    publicConfig = null; // try again next time
+    return null;
+  });
+  return publicConfig;
+}
+
+/** How many minutes before the start the waiting room opens (Settings → waitingRoomOpensMinutes, 0–60). */
 export function loadRoomOpensMinutes(): Promise<number> {
-  roomOpens ??= request<{ rules?: { waitingRoomOpensMinutes?: number } }>('GET', 'config/public?app=doctor', undefined, { auth: false }).then(
-    (c) => {
-      const m = c?.rules?.waitingRoomOpensMinutes;
-      return typeof m === 'number' && Number.isFinite(m) && m >= 0 ? m : DEFAULT_ROOM_OPENS_MINUTES;
-    },
-    () => {
-      roomOpens = null; // try again next time
-      return DEFAULT_ROOM_OPENS_MINUTES;
-    },
-  );
-  return roomOpens;
+  return loadPublicConfig().then((c) => {
+    const m = c?.rules?.waitingRoomOpensMinutes;
+    return typeof m === 'number' && Number.isFinite(m) && m >= 0 ? m : DEFAULT_ROOM_OPENS_MINUTES;
+  });
 }
 
 export function useRoomOpensMinutes(): number {

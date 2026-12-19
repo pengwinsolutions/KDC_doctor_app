@@ -247,15 +247,18 @@ export function PatientProfileScreen() {
 
       <StickyBar>
         <Div className="flex-row gap-2.5">
-          <Button
-            variant="tertiary"
-            block={false}
-            className="w-[54px] !px-0"
-            aria-label="Message"
-            onClick={() => showToast(`Message sent to ${p.name.split(' ')[0]}`, 'info')}
-          >
-            <MessageSquare className="h-[18px] w-[18px]" strokeWidth={2.2} />
-          </Button>
+          {/* Demo only: the server has no doctor-to-patient messages. */}
+          {!LIVE && (
+            <Button
+              variant="tertiary"
+              block={false}
+              className="w-[54px] !px-0"
+              aria-label="Message"
+              onClick={() => showToast(`Message sent to ${p.name.split(' ')[0]}`, 'info')}
+            >
+              <MessageSquare className="h-[18px] w-[18px]" strokeWidth={2.2} />
+            </Button>
+          )}
           <Button
             variant="tertiary"
             block={false}
@@ -345,11 +348,12 @@ export function PatientHistoryScreen() {
             return (
               <Btn
                 key={c.id}
+                disabled={!c.rxId}
                 onPress={() => {
                   useSelection.getState().select({ viewRxId: c.rxId })
                   nav.navigate('dr-rx-review')
                 }}
-                className="tap w-full rounded-tile bg-white p-4 text-left shadow-tile"
+                className={`${c.rxId ? 'tap ' : ''}w-full rounded-tile bg-white p-4 text-left shadow-tile`}
               >
                 {/* Mode icon, date and type; duration on the right */}
                 <Div className="flex-row items-center gap-3">
@@ -368,11 +372,13 @@ export function PatientHistoryScreen() {
                 {/* Prescription issued at this consult */}
                 <Div className="mt-3 flex-row items-center gap-2 border-t border-ink-100 pt-3">
                   <FileText className="h-[14px] w-[14px] shrink-0 text-ink-400" strokeWidth={2.2} />
-                  <P numberOfLines={1} className="min-w-0 flex-1 text-caption tabular-nums text-ink-500">{c.rxId}</P>
-                  <Div className="shrink-0 flex-row items-center gap-0.5">
-                    <P className="text-caption font-bold text-brand-600">View</P>
-                    <ChevronRight className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.4} />
-                  </Div>
+                  <P numberOfLines={1} className="min-w-0 flex-1 text-caption tabular-nums text-ink-500">{c.rxId || 'No prescription'}</P>
+                  {c.rxId ? (
+                    <Div className="shrink-0 flex-row items-center gap-0.5">
+                      <P className="text-caption font-bold text-brand-600">View</P>
+                      <ChevronRight className="h-[14px] w-[14px] text-brand-600" strokeWidth={2.4} />
+                    </Div>
+                  ) : null}
                 </Div>
               </Btn>
             )

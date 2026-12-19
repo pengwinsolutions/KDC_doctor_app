@@ -27,6 +27,7 @@ export interface PushRoute {
   screen: string;
   apptId?: string;
   reportId?: string;
+  ticketId?: string;
 }
 
 const APP_VERSION: string = require('../../package.json').version;
@@ -55,20 +56,23 @@ export function pushRoute(remote: Remote): PushRoute | null {
   if (!type) return null;
   const t = notificationTarget({ type, code: text(data, 'code'), event: text(data, 'event') });
   if (!t.screen) return null;
-  return { screen: t.screen, ...(t.apptId ? { apptId: t.apptId } : {}), ...(t.reportId ? { reportId: t.reportId } : {}) };
+  return { screen: t.screen, ...(t.apptId ? { apptId: t.apptId } : {}), ...(t.reportId ? { reportId: t.reportId } : {}), ...(t.ticketId ? { ticketId: t.ticketId } : {}) };
 }
 
 const APPOINTMENT_TYPES = new Set(['appointment', 'consultation', 'waiting_room']);
 
 /** A push came in: the inbox (and, for an appointment, the schedule) reloads from the server. */
 function refresh(remote: Remote) {
-  const { loadNotifications } = require('../services/live/sync-account') as typeof import('../services/live/sync-account');
+  const { loadNotifications, loadTicket } = require('../services/live/sync-account') as typeof import('../services/live/sync-account');
   void loadNotifications().catch(() => undefined);
   const type = text(remote?.data ?? {}, 'type');
   if (type && APPOINTMENT_TYPES.has(type)) {
     const { syncOne } = require('../services/live/sync') as typeof import('../services/live/sync');
     void syncOne('schedule').catch(() => undefined);
   }
+  // A reply from support shows at once in the ticket, even while it is open.
+  const ticket = type === 'support_ticket' ? text(remote?.data ?? {}, 'code') : null;
+  if (ticket) void loadTicket(ticket).catch(() => undefined);
   // Approved, rejected or sent back for documents: Home's registration card and the profile follow at once.
   if (type === 'verification') {
     const { syncOne } = require('../services/live/sync') as typeof import('../services/live/sync');

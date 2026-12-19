@@ -94,7 +94,7 @@ export interface ApiPrescription {
 /* ----------------------------------------------------------------- Mapping */
 
 const dayOf = (iso: string | null | undefined) => (iso ? recordDate(localTodayKey(new Date(iso))) : '');
-const gender = (g: string | null): Patient['gender'] => (g === 'female' ? 'Female' : 'Male');
+const gender = (g: string | null): Patient['gender'] => (g === 'female' ? 'Female' : g === 'male' ? 'Male' : g === 'other' ? 'Other' : '');
 const CATEGORY: Record<ApiReport['category'], Report['category']> = { blood: 'Blood Tests', imaging: 'Imaging', other: 'Other' };
 /** Each server flag as itself; one this app doesn't know reads as unknown, never as normal. */
 const FLAG: Record<ApiReportDetail['results'][number]['flag'], ReportResult['flag']> = { normal: 'normal', borderline: 'borderline', high: 'high', low: 'low', critical: 'critical' };
@@ -113,7 +113,7 @@ export function toPatient(r: ApiPatientRow, known?: Patient): Patient {
     ...(known ?? { mobileMasked: '', city: '', since: '' }),
     id: String(r.memberId),
     name: r.name,
-    age: r.age ?? 0,
+    age: r.age ?? null,
     gender: gender(r.gender),
     blood: r.bloodGroup ?? '—',
     conditions: r.conditions ?? [],
@@ -239,7 +239,7 @@ export async function loadPatient(id: string): Promise<void> {
     const patient: Patient = {
       ...(existing ?? toPatient({ memberId, name: p.name, age: p.age, gender: p.gender, bloodGroup: p.bloodGroup, conditions: [], allergies: [], consults: 0, lastSeen: null, next: null })),
       name: p.name,
-      age: p.age ?? 0,
+      age: p.age ?? null,
       gender: gender(p.gender),
       blood: p.bloodGroup ?? '—',
       city: p.city ?? '',
@@ -252,6 +252,7 @@ export async function loadPatient(id: string): Promise<void> {
       lastConsult: dayOf(p.lastConsultation) || '—',
       nextAppointment: p.nextConsultation ? nextLabel(p.nextConsultation.startsAt) : undefined,
       documents: p.documents?.length ?? 0,
+      prescriptions: (p.prescriptions ?? []).map((r) => ({ id: r.code, date: dayOf(r.issuedAt), diagnosis: r.diagnosis ?? [], cancelled: r.status === 'cancelled' })),
       documentFiles: (p.documents ?? []).map((d) => ({ id: d.id, title: d.title?.trim() || 'Document', kind: d.kind ? d.kind.charAt(0).toUpperCase() + d.kind.slice(1).replace(/_/g, ' ') : '', date: dayOf(d.createdAt) })),
     };
     const history: ConsultationHistoryEntry[] = p.history.map((h) => ({
@@ -328,7 +329,7 @@ export function upsertPatientStub(stub: { id: string; name: string; age?: number
       : {
           patients: [
             ...s.patients,
-            { id: stub.id, name: stub.name, age: stub.age ?? 0, gender: gender(stub.gender ?? null), blood: '—', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '—', consults: 0, since: '' },
+            { id: stub.id, name: stub.name, age: stub.age ?? null, gender: gender(stub.gender ?? null), blood: '—', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '—', consults: 0, since: '' },
           ],
         },
   );

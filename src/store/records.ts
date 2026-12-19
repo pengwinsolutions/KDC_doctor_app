@@ -21,7 +21,7 @@ interface RecordsState {
 
 /** Live: someone not loaded (yet) is shown as a blank patient, never as a demo one. */
 export const emptyPatient = (id: string): Patient => ({
-  id, name: '', age: 0, gender: 'Male', blood: '', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '', consults: 0, since: '',
+  id, name: '', age: null, gender: '', blood: '', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '', consults: 0, since: '',
 });
 
 /**

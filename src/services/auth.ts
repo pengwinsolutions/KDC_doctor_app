@@ -6,7 +6,8 @@ export interface AuthSession {
 }
 
 export interface AuthService {
-  login(mobile: string, password: string): Promise<void>;
+  /** Mobile + password: the session, or null when the server first wants an SMS code (a number not yet confirmed). */
+  login(mobile: string, password: string): Promise<AuthSession | null>;
   /** A doctor applying to join: creates the account and sends the SMS code (verifyOtp signs in). */
   register(details: { name: string; mobile: string; email?: string; password: string }): Promise<void>;
   sendRecoveryOtp(mobile: string): Promise<void>;
@@ -19,9 +20,10 @@ export interface AuthService {
 }
 
 export const mockAuthService: AuthService = {
-  async login(_mobile, password) {
+  async login(mobile, password) {
     await simulate('auth.login', 600);
     if (password === 'wrong-password') throw new ServiceError('invalid_credentials', 'That password is not correct.', 'password');
+    return { token: `mock-token-${Date.now()}`, mobile };
   },
   async sendRecoveryOtp() {
     await simulate('auth.recovery', 500);

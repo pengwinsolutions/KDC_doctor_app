@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { DEFAULT_APPT_ID } from '../mock-data/seed';
 import { LIVE } from '../services/config';
 import type { Appointment, Patient } from '../types';
@@ -11,7 +12,7 @@ import { useSelection } from './selection';
  * doctor, or before the first load). Blank, never a demo patient.
  */
 export const NO_APPOINTMENT: Appointment = { id: '', patientId: '', mode: 'video', time: '', endTime: '', date: '', dateKey: TODAY_KEY, status: 'upcoming', reason: '', fee: 0, isFollowUp: false };
-export const NO_PATIENT: Patient = { id: '', name: '', age: 0, gender: 'Male', blood: '', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '', consults: 0, since: '' };
+export const NO_PATIENT: Patient = { id: '', name: '', age: null, gender: '', blood: '', mobileMasked: '', city: '', conditions: [], allergies: [], lastConsult: '', consults: 0, since: '' };
 
 /** The appointment the current screen is about; `fallback` is the blueprint default (demo). */
 export function useCurrentAppointment(fallback = DEFAULT_APPT_ID) {
@@ -33,7 +34,11 @@ export function useCurrentPatient(fallback?: string) {
   return patients.find((p) => p.id === id) ?? patients[0];
 }
 
+/**
+ * The visit whose prescription this screen was opened for. Fixed while the screen is open: a tapped
+ * notification selects another visit, and coming back must not show (or send) that one's prescription.
+ */
 export function useCurrentRxKey() {
-  const key = useSelection((s) => s.rxKey);
+  const [key] = useState(() => useSelection.getState().rxKey);
   return key ?? (LIVE ? '' : DEFAULT_APPT_ID);
 }

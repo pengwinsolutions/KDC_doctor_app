@@ -20,7 +20,6 @@ import {
   FileText,
   MessageSquare,
   Phone,
-  Fingerprint,
   KeyRound,
   Trash2,
   Navigation,
@@ -62,9 +61,12 @@ import { showToast } from '../store/toast'
 import { openLegal } from '../domain/legal'
 import { services, ServiceError } from '../services'
 import { TICKET_CATEGORIES, type TicketCategory } from '../services/support'
+import { openFile } from '../store/fileViewer'
+import { loadTicket } from '../services/live/sync-account'
 import { attachToTicket, loadHelp, type HelpAnswer, type HelpTopic } from '../services/live/support'
 import { ReadOnlyField } from './auth'
 import { listDevices, signOutDevice, type SignedInDevice } from '../services/live/sessions'
+import { addressAutofillOn, addressOfPincode } from '../services/live/geo'
 import type { DoctorNotification, DoctorProfile, NotificationCategory, OfferedMode, Qualification, SettingsState, SupportTicket, WorkingDay } from '../types'
 import { OFFERED_MODES } from '../types'
 import {
@@ -89,6 +91,7 @@ export function NotificationsScreen() {
     markRead(n.id)
     if (n.apptId) selectAppointment(n.apptId)
     if (n.reportId) useSelection.getState().select({ reportId: n.reportId })
+    if (n.ticketId) useSelection.getState().select({ ticketId: n.ticketId })
     if (n.screen) nav.navigate(n.screen)
   }
 
@@ -627,6 +630,22 @@ export function ClinicScreen() {
     acceptsInPerson: doctor.acceptsInPerson,
   })
   const { field: acceptsInPerson } = useController({ control: form.control, name: 'acceptsInPerson' })
+  // Typing a PIN code fills the city when it is still empty (server's Google Maps; quietly skipped when not set up or it fails).
+  const typedPin = form.watch('pin')
+  React.useEffect(() => {
+    if (!LIVE || !/^[1-9]\d{5}$/.test(typedPin ?? '') || form.getValues('city')?.trim()) return
+    let live = true
+    addressAutofillOn()
+      .then((on) => (on ? addressOfPincode(typedPin) : null))
+      .then((a) => {
+        if (live && a?.city && !form.getValues('city')?.trim()) form.setValue('city', a.city, { shouldValidate: true })
+      })
+      .catch(() => undefined) // the doctor types the city in
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typedPin])
   const save = form.handleSubmit(async (v) => {
     const { acceptsInPerson: inPerson, ...place } = v
     // The address on its own first, so it's kept even when clinic visits can't be switched on yet
@@ -935,12 +954,6 @@ export function SettingsScreen() {
         <Div>
           <SectionHeader title="Security" className="!px-0 pb-2.5" />
           <Group>
-            <SettingToggle
-              setting="biometricLock"
-              label="Biometric lock"
-              sub="Face ID required to open the app"
-              icon={<Fingerprint className="h-[16px] w-[16px]" strokeWidth={2.1} />}
-            />
             <ListRow icon={<KeyRound className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Change password" onClick={() => setPanel('password')} />
             <ListRow icon={<ShieldCheck className="h-[16px] w-[16px]" strokeWidth={2.1} />} title="Signed-in devices" subtitle={LIVE ? 'Where you’re signed in' : '2 active'} last={LIVE} onClick={() => setPanel('devices')} />
             {/* Live: no doctor-side access log on the server yet, so no demo one either. */}
@@ -1167,8 +1180,12 @@ function useLiveHelp() {
 /** Live: what the ticket screen shows when the ticket isn't loaded (none yet, or after sign-out). */
 const NO_TICKET: SupportTicket = { id: '', subject: '', status: 'open', priority: '', created: '', updated: '', thread: [] }
 
+const TICKET_STATUS = { open: 'Open', 'in-progress': 'In progress', resolved: 'Resolved' } as const
+
 export function SupportScreen() {
   const nav = useNav()
+  // Live: tickets belong to an account. Before signing in, support is reached by phone.
+  const signedIn = useSession((st) => !LIVE || Boolean(st.token))
   const tickets = useSupport((st) => st.tickets)
   const select = useSelection((st) => st.select)
   const [query, setQuery] = React.useState('')
@@ -1207,23 +1224,24 @@ export function SupportScreen() {
         <P className="mt-1 text-body text-ink-500">Priority support for practising clinicians, 24 × 7.</P>
 
         {/* Open ticket surfaces first (live: a new doctor has none) */}
-        {ticket && <Btn
-          onPress={() => openTicket(ticket.id)}
+        {tickets.map((t) => <Btn
+          key={t.id}
+          onPress={() => openTicket(t.id)}
           className="tap mt-4 flex-row w-full items-center gap-3.5 rounded-tile bg-white p-4 text-left shadow-tile ring-[1.5px] ring-inset  ring-brand-200"
         >
           <Span className="flex-col h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px] bg-brand-50">
             <MessageSquare className="h-[17px] w-[17px] text-brand-600" strokeWidth={2.1} />
           </Span>
           <Div className="min-w-0 flex-1">
-            <P className="truncate text-body-lg font-semibold text-ink-900">{ticket.subject}</P>
+            <P className="truncate text-body-lg font-semibold text-ink-900">{t.subject}</P>
             <P className="truncate text-caption tabular-nums text-ink-400">
-              {ticket.id} · updated {ticket.updated.split(',')[1] ?? ticket.updated}
+              {t.id} · updated {LIVE ? t.updated : (t.updated.split(',')[1] ?? t.updated)}
             </P>
           </Div>
-          <StatusBadge tone="brand" dot>
-            Open
+          <StatusBadge tone={t.status === 'resolved' ? 'success' : 'brand'} dot>
+            {TICKET_STATUS[t.status]}
           </StatusBadge>
-        </Btn>}
+        </Btn>)}
 
         <Div className="mt-5">
           <SectionHeader title="Browse topics" className="!px-0 pb-2.5" />
@@ -1246,7 +1264,7 @@ export function SupportScreen() {
             ))}
           </Group>
           {LIVE && help.state === 'loading' && <P className="py-3 text-center text-body text-ink-400">Loading help topics…</P>}
-          {LIVE && help.state === 'error' && <P className="py-3 text-center text-body text-critical-600">Couldn’t load help topics. Go back and open Support again, or create a ticket.</P>}
+          {LIVE && help.state === 'error' && <P className="py-3 text-center text-body text-critical-600">Couldn’t load help topics. Go back and open Support again, or {signedIn ? 'create a ticket' : 'call support'}.</P>}
           {topics.length === 0 && help.state === 'idle' && <P className="py-3 text-center text-body text-ink-400">No matching topics.</P>}
         </Div>
 
@@ -1261,7 +1279,11 @@ export function SupportScreen() {
       </Div>
 
       <StickyBar>
-        <Div className="flex-row gap-2.5">
+        {!signedIn ? (
+          <Button onClick={() => Linking.openURL('tel:+914023607777')} icon={<Phone className="h-[18px] w-[18px]" strokeWidth={2.2} />}>
+            Call support
+          </Button>
+        ) : <Div className="flex-row gap-2.5">
           <Button
             variant="tertiary"
             block={false}
@@ -1276,14 +1298,14 @@ export function SupportScreen() {
             block={false}
             className="w-[56px] !px-0"
             aria-label="Chat with support"
-            onClick={() => openTicket(ticket.id)}
+            onClick={() => (ticket ? openTicket(ticket.id) : setCreating({ subject: '' }))}
           >
             <MessageSquare className="h-[18px] w-[18px]" strokeWidth={2.2} />
           </Button>
           <Button className="flex-1" onClick={() => setCreating({ subject: '' })}>
             Create a ticket
           </Button>
-        </Div>
+        </Div>}
       </StickyBar>
 
       {creating && <CreateTicketSheet subject={creating.subject} category={defaultCategory(nav.from, topic)} onClose={() => setCreating(null)} onCreated={openTicket} />}
@@ -1350,10 +1372,17 @@ export function TicketScreen() {
   const t = tickets.find((x) => x.id === ticketId) ?? (LIVE ? undefined : tickets[0]) ?? NO_TICKET
   const [draft, setDraft] = React.useState('')
   const [sending, setSending] = React.useState(false)
+  // Live: support's latest reply, whatever was loaded before.
+  const [failed, setFailed] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!LIVE || !ticketId) return
+    setFailed(null)
+    loadTicket(ticketId).catch((e: unknown) => setFailed(e instanceof Error ? e.message : 'Couldn’t load the ticket'))
+  }, [ticketId])
 
   const send = async () => {
     const text = draft.trim()
-    if (!text || sending) return
+    if (!text || sending || !t.id) return
     setSending(true)
     try {
       await reply(t.id, text)
@@ -1365,6 +1394,7 @@ export function TicketScreen() {
     }
   }
   const attach = async () => {
+    if (!t.id) return
     const res = await pickDocument()
     if (res.status === 'picked') {
       setSending(true)
@@ -1384,21 +1414,23 @@ export function TicketScreen() {
 
   return (
     <Screen background="bg-canvas" padBottom={false}>
-      <ScreenHeader title={t.id} subtitle="Support ticket" />
+      <ScreenHeader title={t.id || ticketId || ''} subtitle="Support ticket" />
 
       <Div className="flex-1 px-5 pb-[130px] pt-4">
-        <Card elevation="tile" className="mb-4">
+        {failed && <P className="mb-3 text-center text-body text-critical-600">Couldn’t load the latest replies. {failed}</P>}
+        {LIVE && !t.id && !failed && <P className="mb-3 text-center text-body text-ink-400">Loading the ticket…</P>}
+        {t.id ? <Card elevation="tile" className="mb-4">
           <Div className="flex-row items-start justify-between gap-3">
             <P className="min-w-0 flex-1 text-title-sm leading-[21px] text-ink-900">{t.subject}</P>
             <StatusBadge tone="brand" dot>
-              {t.status === 'open' ? 'Open' : t.status === 'resolved' ? 'Resolved' : 'In progress'}
+              {TICKET_STATUS[t.status]}
             </StatusBadge>
           </Div>
           <Divider className="my-3" />
           <KeyValue label="Priority" value={t.priority} tone={/^(urgent|high)$/i.test(t.priority) ? 'critical' : undefined} />
           <KeyValue label="Created" value={t.created} />
           <KeyValue label="Last update" value={t.updated} />
-        </Card>
+        </Card> : null}
 
         <P className="mb-3 text-caption font-bold uppercase tracking-[.08em] text-ink-400">Conversation</P>
 
@@ -1415,6 +1447,16 @@ export function TicketScreen() {
                     }`}
                   >
                     <P className="text-body leading-[21px]">{m.text}</P>
+                    {m.attachments?.map((fileId, n, all) => (
+                      <Btn
+                        key={fileId}
+                        onPress={() => void openFile(`me/support-tickets/${encodeURIComponent(t.id)}/attachments/${fileId}`, 'Attachment')}
+                        className="tap mt-2 flex-row items-center gap-1.5"
+                      >
+                        <Paperclip className={`h-[14px] w-[14px] ${mine ? 'text-white' : 'text-brand-600'}`} strokeWidth={2.2} />
+                        <P className={`text-body-sm font-semibold ${mine ? 'text-white' : 'text-brand-600'}`}>Open attachment{all.length > 1 ? ` ${n + 1}` : ''}</P>
+                      </Btn>
+                    ))}
                   </Div>
                   <P className="mt-1 px-1 text-caption tabular-nums text-ink-400">{m.at}</P>
                 </Div>

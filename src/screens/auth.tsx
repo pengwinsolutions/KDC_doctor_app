@@ -193,8 +193,9 @@ export function LoginScreen() {
 
   const submit = form.handleSubmit(async (v) => {
     try {
-      await requestOtp(v.mobile, v.password)
-      nav.navigate('dr-otp')
+      if (!(await requestOtp(v.mobile, v.password))) return nav.navigate('dr-otp')
+      // Live: the loading screen fetches the profile, then routes by verification status.
+      nav.resetTo(LIVE || useVerification.getState().status === 'approved' ? 'dr-st-loading' : 'dr-verification')
     } catch (e) {
       applyError(e)
     }
@@ -1448,7 +1449,7 @@ export function ProfileSetupScreen() {
               <Camera className="h-[14px] w-[14px]" strokeWidth={2.2} />
             </IconButton>
           </Div>
-          <P className="mt-2.5 text-body-sm font-semibold text-brand-600">Update profile photo</P>
+          <P className="mt-2.5 text-body-sm font-semibold text-brand-600">{photo ? 'Update profile photo' : 'Add a profile photo · patients see it'}</P>
           <P className="mt-1 text-caption text-ink-400">Shown to patients when they book</P>
         </Div>
 

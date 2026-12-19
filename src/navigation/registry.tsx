@@ -11,6 +11,7 @@ import * as Prof from '../screens/profile'
 import * as States from '../screens/states'
 import type { ScreenDef, Section, Flow } from './types'
 import { withAppointment, withPatient } from '../components/doctor/RecordGate'
+import { CallPatientScreen } from '../components/doctor/PatientSnapshot'
 
 export const DOCTOR_SECTIONS: Section[] = [
   { id: 'dr-onboarding', title: 'Onboarding & Verification', blurb: 'Sign-in, OTP and the medical-council verification gate.' },
@@ -55,6 +56,7 @@ export const DOCTOR_SCREENS: ScreenDef[] = [
   /* ------------------------------------------------------------ Patients */
   { id: 'dr-patients', code: '15', title: 'Patients', section: 'dr-patients', Component: Pat.PatientsScreen, note: 'Search-led, with last and next contact on every row.' },
   { id: 'dr-patient-profile', code: '16', title: 'Patient Record', section: 'dr-patients', Component: withPatient(Pat.PatientProfileScreen), note: 'Safety-critical data first; access window stated.' },
+  { id: 'dr-call-patient', code: '16b', title: 'Patient Details (in call)', section: 'dr-consult', Component: withPatient(CallPatientScreen), note: 'The whole record during a call; back returns to it.' },
   { id: 'dr-patient-history', code: '17', title: 'Consultation History', section: 'dr-patients', Component: withPatient(Pat.PatientHistoryScreen), note: 'Every past encounter with its prescription attached.' },
   { id: 'dr-patient-rx', code: '18', title: 'Prescription History', section: 'dr-patients', Component: withPatient(Pat.PatientPrescriptionsScreen), note: 'Only what this doctor issued.' },
   { id: 'dr-reports', code: '19', title: 'Diagnostic Reports', section: 'dr-patients', Component: Pat.ReportsScreen, note: 'Awaiting review is called out above the list.' },

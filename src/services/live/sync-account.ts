@@ -402,7 +402,7 @@ interface ApiTicketRow {
 }
 
 interface ApiTicket extends ApiTicketRow {
-  thread: { id: number; from: 'requester' | 'support'; name: string; text: string; at: string }[];
+  thread: { id: number; from: 'requester' | 'support'; name: string; text: string; at: string; attachments?: number[] }[];
 }
 
 const TICKET_STATUS: Record<ApiTicketRow['status'], SupportTicket['status']> = { open: 'open', in_progress: 'in-progress', waiting: 'in-progress', resolved: 'resolved', closed: 'resolved' };
@@ -415,7 +415,7 @@ export const toTicket = (t: ApiTicket): SupportTicket => ({
   priority: PRIORITY[t.priority.toLowerCase()] ?? t.priority,
   created: stampOf(t.created),
   updated: stampOf(t.updated),
-  thread: t.thread.map((m): TicketMessage => ({ from: m.from === 'support' ? 'support' : 'doctor', at: shortStampOf(m.at), ...(m.from === 'support' ? { name: m.name } : {}), text: m.text })),
+  thread: t.thread.map((m): TicketMessage => ({ from: m.from === 'support' ? 'support' : 'doctor', at: shortStampOf(m.at), ...(m.from === 'support' ? { name: m.name } : {}), text: m.text, ...(m.attachments?.length ? { attachments: m.attachments } : {}) })),
 });
 
 /** The ten most recent tickets, each with its thread (the screens open them directly). */

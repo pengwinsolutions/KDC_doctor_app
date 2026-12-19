@@ -12,7 +12,8 @@ interface SessionState {
   otpMobile: string | null;
   /** What the code screen is for: signing in, or setting a new password (recovery, first password). */
   otpMode: 'login' | 'recovery';
-  requestOtp: (mobile: string, password: string) => Promise<void>;
+  /** Signs in with mobile + password; false when an SMS code is needed first (the code screen). */
+  requestOtp: (mobile: string, password: string) => Promise<boolean>;
   requestRecovery: (mobile: string) => Promise<void>;
   /** Registration: creates the doctor account; the SMS code then signs in. */
   requestRegistration: (details: { name: string; gender?: string; mobile: string; email?: string; password: string }) => Promise<void>;
@@ -36,8 +37,10 @@ export const useSession = create<SessionState>()(
       requestOtp: async (mobile, password) => {
         pendingGender = null;
         const normalized = digits(mobile);
-        await services.auth.login(normalized, password);
-        set({ otpMobile: normalized, otpMode: 'login' });
+        const session = await services.auth.login(normalized, password);
+        if (session) set({ token: session.token, mobile: session.mobile, otpMobile: null });
+        else set({ otpMobile: normalized, otpMode: 'login' });
+        return !!session;
       },
       requestRegistration: async (details) => {
         const normalized = digits(details.mobile);
@@ -77,6 +80,7 @@ export const useSession = create<SessionState>()(
           // dropped below), then the session ends.
           const push = require('../notifications/push') as typeof import('../notifications/push');
           const http = require('../services/live/http') as typeof import('../services/live/http');
+          void http.forgetSession();
           void push.stopPush(token).finally(() => http.endSession(token));
           void Promise.resolve(require('../services/live/sync') as typeof import('../services/live/sync')).then((m) => m.clearAll());
         }

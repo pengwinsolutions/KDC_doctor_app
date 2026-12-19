@@ -36,7 +36,7 @@ import { useAppointments } from '../store/appointments'
 import { useBank } from '../store/bank'
 import { useCurrentRxKey, useCurrentAppointment } from '../store/context'
 import { useEarnings } from '../store/earnings'
-import { loadSchedule, markNoShow, notifyRunningLate, sendPrescription, setOnDuty } from '../store/flows'
+import { loadSchedule, markNoShow, notifyRunningLate, remindPatient, selectRx, sendPrescription, setOnDuty } from '../store/flows'
 import { useNotifications } from '../store/notifications'
 import { usePrescriptions } from '../store/prescriptions'
 import { emptyPatient, useRecords } from '../store/records'
@@ -480,6 +480,13 @@ export function NoShowScreen() {
   const appt = useCurrentAppointment('KDC-AP-88444')
   const p = useRecords((st) => st.patientById(appt.patientId))
   const [marking, setMarking] = React.useState(false)
+  const [reminding, setReminding] = React.useState(false)
+  const remind = async () => {
+    setReminding(true)
+    const ok = await remindPatient(appt.id)
+    setReminding(false)
+    if (ok) showToast(`Reminder sent to ${p.name}`, 'success')
+  }
   // Only once the server recorded it: it refuses too early, or once the call started (and says why).
   const mark = async () => {
     setMarking(true)
@@ -526,6 +533,9 @@ export function NoShowScreen() {
 
       <StickyBar>
         <Div className="gap-2.5">
+          <Button variant="secondary" loading={reminding} onClick={remind}>
+            Remind patient
+          </Button>
           <Button variant="tertiary" onClick={() => nav.navigate('dr-st-not-joined')}>
             Wait 5 more minutes
           </Button>
@@ -878,7 +888,10 @@ export function PrescriptionFailedScreen() {
     const result = await sendPrescription(key)
     setRetrying(false)
     // Replaces this screen: back from "sent" must not land on a Retry for a sent prescription.
-    if (result.ok) nav.navigate('dr-rx-sent', { replace: true })
+    if (result.ok) {
+      selectRx(key)
+      nav.navigate('dr-rx-sent', { replace: true })
+    }
     else showToast('Still could not send', 'critical', 'The draft is saved. Try again in a moment.')
   }
 
@@ -923,7 +936,10 @@ export function PrescriptionFailedScreen() {
           <Button loading={retrying} icon={<RefreshCw className="h-[17px] w-[17px]" strokeWidth={2.3} />} onClick={retry}>
             Retry sending
           </Button>
-          <Button variant="tertiary" onClick={() => nav.navigate('dr-rx-review')}>
+          <Button variant="tertiary" onClick={() => {
+              selectRx(key)
+              nav.navigate('dr-rx-review')
+            }}>
             Review the draft
           </Button>
         </Div>

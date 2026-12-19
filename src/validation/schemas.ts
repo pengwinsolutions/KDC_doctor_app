@@ -137,7 +137,6 @@ export type NotesForm = z.infer<typeof notesDraftSchema>;
 /** Moving on to prescribing needs the clinical minimum. */
 export const notesFinalSchema = notesDraftSchema.extend({
   chiefComplaint: required('Enter the chief complaint'),
-  diagnosis: z.array(z.string()).min(1, 'Add at least one diagnosis'),
 });
 
 /* ---------------------------------------------------------- Prescription */
